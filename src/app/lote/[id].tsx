@@ -5,16 +5,26 @@ import { StyleSheet, View } from 'react-native';
 
 import { LluviaLote, TemperaturaLote } from '@/components/clima-lote';
 import { MuestraCultivo } from '@/components/icono';
+import { LluviasMedidas } from '@/components/lluvias-medidas';
 import { PlanoLote } from '@/components/plano-lote';
+import { PronosticoLote } from '@/components/pronostico-lote';
 import { Boton, Etiqueta, Hoja, Renglon, Seccion, Texto } from '@/components/ui';
-import { eliminarLote, listarSiembras, obtenerLote, type Lote } from '@/db/repositorio';
+import {
+  eliminarLote,
+  leerPronostico,
+  listarLluvias,
+  listarSiembras,
+  obtenerLote,
+  type Lote,
+} from '@/db/repositorio';
 import { useConsulta } from '@/hooks/use-consulta';
 import { evaluarCultivo, FUENTES_APTITUD, type Aptitud } from '@/lib/aptitud';
 import { avisar, confirmar } from '@/lib/avisos';
 import { temperaturaPorAltura } from '@/lib/clima';
 import { aFechaISO, FIJO, numero } from '@/lib/formato';
-import { lluviaEn } from '@/lib/lluvia';
+import { lluviaEn, medidaPorMes } from '@/lib/lluvia';
 import { PLANTILLAS } from '@/lib/plantillas';
+import { zonaDe } from '@/lib/pronostico';
 import { edadSiembra, faltaCosecha } from '@/lib/siembra';
 import { leerContorno } from '@/lib/terreno';
 import { useTema } from '@/lib/tema';
@@ -27,18 +37,22 @@ export default function DetalleLote() {
   const cargar = useCallback(
     async (base: SQLiteDatabase) => {
       const lote = await obtenerLote(base, id);
+      const punto = lote?.lat != null && lote.lon != null ? { lat: lote.lat, lon: lote.lon } : null;
       return {
         lote,
+        punto,
         siembras: (await listarSiembras(base)).filter((s) => s.lote_id === id && !s.fecha_fin),
-        lluvia: lote?.lat != null && lote.lon != null ? lluviaEn(lote.lat, lote.lon) : null,
+        lluvia: punto && lluviaEn(punto.lat, punto.lon),
+        medidas: await listarLluvias(base, { loteId: id }),
+        pronostico: punto && (await leerPronostico(base, zonaDe(punto.lat, punto.lon))),
       };
     },
     [id]
   );
-  const { datos } = useConsulta(cargar);
+  const { datos, recargar } = useConsulta(cargar);
 
   if (!datos) return <Hoja>{null}</Hoja>;
-  const { lote: l, siembras, lluvia } = datos;
+  const { lote: l, punto, siembras, lluvia, medidas, pronostico } = datos;
   if (!l) {
     return (
       <Hoja>
@@ -97,11 +111,16 @@ export default function DetalleLote() {
             </View>
           </Seccion>
         ) : null}
+        {punto ? (
+          <Seccion titulo="Lluvia de los próximos días">
+            <PronosticoLote punto={punto} pronostico={pronostico} onCambio={recargar} />
+          </Seccion>
+        ) : null}
         {l.altura === null || l.lat === null ? (
           <Seccion titulo="El clima de este lote">
             <Texto>
-              Mídelo parado en él y sabrás qué temperatura hace, cuánto llueve cada mes y qué cultivos
-              se dan bien. No necesita internet.
+              Mídelo parado en él y sabrás qué temperatura hace, cuánto llueve cada mes y qué
+              cultivos se dan bien. No necesita internet.
             </Texto>
             <Boton tipo="secundario" titulo="Medir con el GPS" onPress={() => editar(true)} />
           </Seccion>
@@ -118,13 +137,16 @@ export default function DetalleLote() {
         {clima ? <Cultivos media={clima.media} /> : null}
         {lluvia ? (
           <Seccion titulo="Lluvia de cada mes">
-            <LluviaLote lluvia={lluvia} />
+            <LluviaLote lluvia={lluvia} medida={medidaPorMes(medidas, hoy)} />
           </Seccion>
         ) : l.lat !== null ? (
           <Seccion titulo="Lluvia de cada mes">
             <Texto>No hay estaciones del IDEAM cerca de este lote para saber cuánto llueve.</Texto>
           </Seccion>
         ) : null}
+        <Seccion titulo="Lluvia que has medido">
+          <LluviasMedidas loteId={id} medidas={medidas} />
+        </Seccion>
         {l.notas ? (
           <Seccion titulo="Notas">
             <Texto>{l.notas}</Texto>
@@ -199,8 +221,8 @@ function Cultivos({ media }: { media: number }) {
         );
       })}
       <Texto v="suave">
-        Solo compara la temperatura, con datos de {FUENTES_APTITUD}. También cuentan el agua, el suelo
-        y la variedad.
+        Solo compara la temperatura, con datos de {FUENTES_APTITUD}. También cuentan el agua, el
+        suelo y la variedad.
       </Texto>
     </Seccion>
   );

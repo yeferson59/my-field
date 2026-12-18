@@ -43,6 +43,16 @@ Todo viene dentro de la app: no descarga nada ni envía la ubicación a ninguna 
 - **Qué se da bien** (`src/lib/aptitud.ts`): compara la temperatura del lote con la que pide cada
   cultivo. Cada rango tiene su fuente anotada. Un cultivo sin fuente técnica se deja por fuera.
 
+## Lluvia medida y pronóstico
+
+- **Lluvia medida** (`src/app/lluvia.tsx`, tabla `lluvias`): lo que marca el pluviómetro de cada lote.
+  Se compara por mes con lo normal; un mes sin medidas no cuenta como cero.
+- **Pronóstico** (`src/lib/pronostico.ts`): lluvia de 7 días de [Open-Meteo](https://open-meteo.com),
+  con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) y gratis solo para uso no
+  comercial. Es lo único que usa internet: se pide al tocar el botón, queda guardado para verlo sin
+  señal y envía la ubicación redondeada a unos 10 km. Su temperatura no se muestra porque en varias
+  ciudades de Colombia salía por encima de lo normal.
+
 ## Fumigación y cuentas
 
 - **Días de espera para cosechar:** al anotar una fumigación se escribe el período de carencia de la

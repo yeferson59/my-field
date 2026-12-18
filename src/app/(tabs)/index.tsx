@@ -10,14 +10,25 @@ import { TierraLista } from '@/components/surco';
 import { Boton, Fila, Seccion, Texto, useEspacios } from '@/components/ui';
 import {
   leerAjuste,
+  leerPronostico,
   listarActividades,
+  listarLluvias,
   listarLotes,
   listarSiembras,
   listarTareas,
   type TareaResumen,
 } from '@/db/repositorio';
 import { useConsulta } from '@/hooks/use-consulta';
-import { aFechaISO, diasEntre, fechaCorta, fechaLarga, sumarDias } from '@/lib/formato';
+import {
+  aFechaISO,
+  diasEntre,
+  fechaCorta,
+  fechaLarga,
+  FIJO,
+  numero,
+  sumarDias,
+} from '@/lib/formato';
+import { describirLluvia } from '@/lib/pronostico';
 import { useTema } from '@/lib/tema';
 
 const cargar = async (db: SQLiteDatabase) => ({
@@ -26,6 +37,8 @@ const cargar = async (db: SQLiteDatabase) => ({
   recientes: await listarActividades(db, { limite: 8 }),
   tareas: await listarTareas(db),
   ultimaCopia: await leerAjuste(db, 'ultima_copia'),
+  pronostico: await leerPronostico(db),
+  medida: (await listarLluvias(db, { limite: 1 }))[0],
 });
 
 /** La pantalla es el campo: cielo con lo que toca hoy, las siembras como parcelas y el suelo. */
@@ -36,7 +49,7 @@ export default function Inicio() {
   const { datos } = useConsulta(cargar);
   if (!datos) return <View style={{ flex: 1, backgroundColor: tema.cielo }} />;
 
-  const { lotes, activas, recientes, tareas, ultimaCopia } = datos;
+  const { lotes, activas, recientes, tareas, ultimaCopia, pronostico, medida } = datos;
   const hoy = aFechaISO(new Date());
   const [primera, ...otras] = tareas.filter((t) => t.fecha <= hoy);
   const siguientes = tareas.filter((t) => t.fecha > hoy);
@@ -45,11 +58,38 @@ export default function Inicio() {
   const haySiembras = activas.length > 0;
   const haySuelo = semana.length > 0 || faltaCopia || recientes.length > 0;
   const registrar = () => router.push('/actividad');
+  const lluviaHoy = pronostico?.dias.find((d) => d.fecha === hoy);
 
   return (
     <ScrollView style={{ backgroundColor: tema.cielo }} contentContainerStyle={{ flexGrow: 1 }}>
       <View style={[estilos.cielo, { paddingTop: arriba }]}>
-        <Texto v="fuerte">{fechaLarga(hoy)}</Texto>
+        <View style={{ gap: 2 }}>
+          <View style={estilos.fecha}>
+            <Texto v="fuerte">{fechaLarga(hoy)}</Texto>
+            {lotes.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={() => router.push('/lluvia')}
+                style={({ pressed }) => [
+                  estilos.anotar,
+                  { backgroundColor: tema.velo },
+                  pressed && { opacity: 0.6 },
+                ]}>
+                <Texto v="pie">Anotar lluvia</Texto>
+              </Pressable>
+            ) : null}
+          </View>
+          {lluviaHoy ? (
+            <Texto>Pronóstico: {describirLluvia(lluviaHoy).toLowerCase()}.</Texto>
+          ) : null}
+          {medida?.fecha === hoy ? (
+            <Texto>
+              Hoy mediste {numero(medida.mm)}
+              {FIJO}mm en {medida.lote_nombre}.
+            </Texto>
+          ) : null}
+        </View>
         {lotes.length === 0 ? (
           <Saludo
             titulo="Empieza por tu tierra"
@@ -57,7 +97,9 @@ export default function Inicio() {
             <Boton titulo="Crear mi primer lote" onPress={() => router.push('/lote-form')} />
           </Saludo>
         ) : !haySiembras ? (
-          <Saludo titulo="La tierra está lista" texto="Registra qué sembraste para seguirlo día a día.">
+          <Saludo
+            titulo="La tierra está lista"
+            texto="Registra qué sembraste para seguirlo día a día.">
             <Boton titulo="Registrar una siembra" onPress={() => router.push('/siembra-form')} />
           </Saludo>
         ) : primera ? (
@@ -99,7 +141,9 @@ export default function Inicio() {
       ) : (
         <View style={{ marginTop: 'auto' }}>
           <TierraLista />
-          <View style={{ height: haySuelo ? 70 : 150, marginTop: -6, backgroundColor: tema.tierra }} />
+          <View
+            style={{ height: haySuelo ? 70 : 150, marginTop: -6, backgroundColor: tema.tierra }}
+          />
         </View>
       )}
       {haySuelo ? (
@@ -152,7 +196,15 @@ export default function Inicio() {
   );
 }
 
-function Saludo({ titulo, texto, children }: { titulo: string; texto: string; children: ReactNode }) {
+function Saludo({
+  titulo,
+  texto,
+  children,
+}: {
+  titulo: string;
+  texto: string;
+  children: ReactNode;
+}) {
   return (
     <>
       <View style={{ gap: 8 }}>
@@ -197,6 +249,14 @@ const estilos = StyleSheet.create({
     maxWidth: 640,
     alignSelf: 'center',
   },
+  fecha: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  anotar: { minHeight: 44, borderRadius: 12, paddingHorizontal: 14, justifyContent: 'center' },
   suelo: {
     paddingHorizontal: 20,
     paddingTop: 16,

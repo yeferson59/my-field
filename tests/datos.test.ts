@@ -222,3 +222,39 @@ test('compara el rendimiento por hectárea solo cuando se puede saber', async ()
     [['Ahuyama', [['d', 500]]], ['Fríjol', [['f', null]]], ['Maíz', [['b', 3000], ['a', 2000], ['c', null]]], ['Yuca', [['e', null]]]]
   );
 });
+
+test('guarda la lluvia medida y la borra con el lote', async () => {
+  const db = abrir();
+  await prepararBase(db);
+  await repo.guardarLote(db, lote);
+  await repo.guardarLote(db, { ...lote, id: 'l2', nombre: 'El bajo' });
+  const medida = { id: 'm1', lote_id: 'l1', fecha: '2026-12-10', mm: 12.5 };
+  await repo.guardarLluvia(db, medida);
+  await repo.guardarLluvia(db, { ...medida, mm: 15 }); // corregirla no la duplica
+  await repo.guardarLluvia(db, { ...medida, id: 'm2', fecha: '2026-12-12', mm: 0 });
+  await repo.guardarLluvia(db, { ...medida, id: 'm3', lote_id: 'l2', fecha: '2026-12-11' });
+  assert.deepEqual((await repo.listarLluvias(db, { loteId: 'l1' })).map((m) => [m.id, m.mm, m.lote_nombre]), [['m2', 0, 'La loma'], ['m1', 15, 'La loma']]);
+  assert.deepEqual((await repo.listarLluvias(db, { limite: 1 })).map((m) => m.id), ['m2']);
+  await repo.eliminarLluvia(db, 'm2');
+  assert.equal(await repo.obtenerLluvia(db, 'm2'), null);
+  assert.equal(await repo.eliminarLote(db, 'l1'), true);
+  assert.deepEqual((await repo.listarLluvias(db)).map((m) => m.id), ['m3']);
+});
+
+test('un lote con siembras no se borra, y su lluvia tampoco', async () => {
+  const db = await conDatos();
+  await repo.guardarLluvia(db, { id: 'm1', lote_id: 'l1', fecha: '2026-12-10', mm: 3 });
+  assert.equal(await repo.eliminarLote(db, 'l1'), false);
+  assert.equal((await repo.listarLluvias(db)).length, 1);
+});
+
+test('guarda el pronóstico de cada zona y recuerda el último', async () => {
+  const db = await conDatos();
+  assert.equal(await repo.leerPronostico(db), null);
+  const dia = { fecha: '2026-12-18', mm: 3, probabilidad: 80, cuando: null };
+  await repo.guardarPronostico(db, '5.0,-75.6', { guardado: '2026-12-18T10:00:00.000Z', dias: [dia] });
+  await repo.guardarPronostico(db, '4.7,-74.1', { guardado: '2026-12-17T10:00:00.000Z', dias: [] });
+  assert.equal((await repo.leerPronostico(db, '4.7,-74.1'))!.guardado, '2026-12-17T10:00:00.000Z');
+  assert.deepEqual((await repo.leerPronostico(db))!.dias, [dia]);
+  assert.equal(await repo.leerPronostico(db, '1.0,-70.0'), null);
+});

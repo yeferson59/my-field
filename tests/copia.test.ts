@@ -52,6 +52,7 @@ test('crear la copia y restaurarla en otro teléfono trae todo, fotos incluidas'
   await prepararBase(uno);
   await repo.guardarTarea(uno, { id: 't1', siembra_id: 's1', titulo: 'Regar', tipo: 'riego', fecha: '2026-02-01', dia: null, cada_dias: 3 });
   await repo.guardarVenta(uno, { id: 'v1', siembra_id: 's1', fecha: '2026-02-02', cantidad: null, unidad: null, valor: 9000, comprador: 'Ñoño "el de la plaza"', notas: null });
+  await repo.guardarLluvia(uno, { id: 'm1', lote_id: 'l1', fecha: '2026-02-03', mm: 12.5 });
   // Bytes con firmas de zip por dentro: no deben confundir al lector.
   const foto = new Uint8Array(200_000).map((_, i) => (i * 31) % 256);
   foto.set([0x50, 0x4b, 0x07, 0x08, 0x50, 0x4b, 0x01, 0x02, 0x50, 0x4b, 0x05, 0x06], 5000);
@@ -64,6 +65,7 @@ test('crear la copia y restaurarla en otro teléfono trae todo, fotos incluidas'
   await fusionarCopia(dos, abrir(), abierta.copia);
   assert.deepEqual((await leerCopia(dos)).tablas, (await leerCopia(uno)).tablas);
 
+  assert.equal((await repo.listarLluvias(dos))[0].mm, 12.5);
   await fusionarCopia(dos, abrir(), abierta.copia); // repetirla no duplica
   assert.equal((await repo.listarActividades(dos)).length, 1);
 });

@@ -105,6 +105,19 @@ export const MIGRACIONES: string[] = [
   -- Días que hay que esperar para cosechar después de fumigar (período de carencia de la etiqueta).
   ALTER TABLE actividades ADD COLUMN dias_espera INTEGER;
   `,
+  `
+  -- Lo que la persona mide en su pluviómetro. Puede haber varias medidas en un día: se suman.
+  CREATE TABLE lluvias (
+    id TEXT PRIMARY KEY NOT NULL,
+    lote_id TEXT NOT NULL REFERENCES lotes(id),
+    fecha TEXT NOT NULL,
+    mm REAL NOT NULL,
+    creado_en TEXT NOT NULL,
+    actualizado_en TEXT NOT NULL,
+    eliminado_en TEXT
+  );
+  CREATE INDEX idx_lluvias_lote ON lluvias(lote_id, fecha);
+  `,
 ];
 
 export async function prepararBase(db: SQLiteDatabase): Promise<void> {

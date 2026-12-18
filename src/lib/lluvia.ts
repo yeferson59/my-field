@@ -1,4 +1,5 @@
 import { ESTACIONES } from './estaciones.ts';
+import { aFechaISO, desdeFechaISO } from './formato.ts';
 import { distancia } from './terreno.ts';
 
 type Estacion = { nombre: string; lat: number; lon: number; meses: number[] };
@@ -59,4 +60,31 @@ export function resumirLluvia(meses: number[]): {
     lluviosos: enCalendario(orden.slice(0, 3)),
     secos: enCalendario(orden.slice(-3)),
   };
+}
+
+/**
+ * Lo medido en los últimos 12 meses, contando el actual, con enero en la posición 0. `null` en los meses
+ * sin ninguna medida: no es lo mismo que no haya llovido a que no se haya anotado.
+ */
+export function medidaPorMes(
+  registros: { fecha: string; mm: number }[],
+  hoy: string
+): (number | null)[] {
+  const inicio = desdeFechaISO(hoy);
+  inicio.setDate(1);
+  inicio.setMonth(inicio.getMonth() - 11);
+  const desde = aFechaISO(inicio);
+  const meses: (number | null)[] = Array(12).fill(null);
+  for (const { fecha, mm } of registros) {
+    if (fecha < desde || fecha > hoy) continue;
+    const mes = Number(fecha.slice(5, 7)) - 1;
+    meses[mes] = (meses[mes] ?? 0) + mm;
+  }
+  return meses;
+}
+
+export function compararConNormal(medido: number, normal: number): string {
+  if (medido > normal * 1.2) return 'más de lo normal';
+  if (medido < normal * 0.8) return 'menos de lo normal';
+  return 'cerca de lo normal';
 }

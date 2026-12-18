@@ -3,7 +3,15 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { migrar, MIGRACIONES } from './esquema.ts';
 
 /** De padres a hijos, para que al insertar ya exista aquello a lo que apuntan. */
-const TABLAS = ['lotes', 'siembras', 'actividades', 'fotos', 'tareas', 'ventas'] as const;
+const TABLAS = [
+  'lotes',
+  'siembras',
+  'actividades',
+  'fotos',
+  'tareas',
+  'ventas',
+  'lluvias',
+] as const;
 
 type Valor = string | number | null;
 type Fila = Record<string, Valor>;
@@ -105,7 +113,10 @@ export async function fusionarCopia(
         tabla === 'fotos'
           ? 'ON CONFLICT(id) DO UPDATE SET eliminado_en = COALESCE(fotos.eliminado_en, excluded.eliminado_en)'
           : `ON CONFLICT(id) DO UPDATE SET
-               ${columnas.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ')}
+               ${columnas
+                 .filter((c) => c !== 'id')
+                 .map((c) => `${c} = excluded.${c}`)
+                 .join(', ')}
              WHERE excluded.actualizado_en > ${tabla}.actualizado_en`
       );
     }

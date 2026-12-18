@@ -1,5 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import type { Pronostico } from '../lib/pronostico.ts';
+
 export type UnidadArea = 'ha' | 'm²';
 
 export type Lote = {
@@ -122,7 +124,18 @@ export async function guardarLote(db: SQLiteDatabase, l: Lote): Promise<void> {
        contorno = excluded.contorno, region = excluded.region, notas = excluded.notas,
        actualizado_en = excluded.actualizado_en`,
     [
-      l.id, l.nombre, l.area, l.unidad_area, l.lat, l.lon, l.altura, l.contorno, l.region, l.notas, t, t,
+      l.id,
+      l.nombre,
+      l.area,
+      l.unidad_area,
+      l.lat,
+      l.lon,
+      l.altura,
+      l.contorno,
+      l.region,
+      l.notas,
+      t,
+      t,
     ]
   );
 }
@@ -130,14 +143,69 @@ export async function guardarLote(db: SQLiteDatabase, l: Lote): Promise<void> {
 /** Devuelve `false` sin borrar nada si el lote todavía tiene siembras. */
 export async function eliminarLote(db: SQLiteDatabase, id: string): Promise<boolean> {
   const t = ahora();
-  const r = await db.runAsync(
-    `UPDATE lotes SET eliminado_en = ?, actualizado_en = ?
-     WHERE id = ? AND NOT EXISTS (
-       SELECT 1 FROM siembras s WHERE s.lote_id = lotes.id AND s.eliminado_en IS NULL
-     )`,
-    [t, t, id]
+  let eliminado = false;
+  await db.withTransactionAsync(async () => {
+    const r = await db.runAsync(
+      `UPDATE lotes SET eliminado_en = ?, actualizado_en = ?
+       WHERE id = ? AND NOT EXISTS (
+         SELECT 1 FROM siembras s WHERE s.lote_id = lotes.id AND s.eliminado_en IS NULL
+       )`,
+      [t, t, id]
+    );
+    eliminado = r.changes > 0;
+    if (!eliminado) return;
+    await db.runAsync(
+      `UPDATE lluvias SET eliminado_en = ?, actualizado_en = ?
+       WHERE lote_id = ? AND eliminado_en IS NULL`,
+      [t, t, id]
+    );
+  });
+  return eliminado;
+}
+
+export type LluviaMedida = { id: string; lote_id: string; fecha: string; mm: number };
+export type LluviaResumen = LluviaMedida & { lote_nombre: string };
+
+/** De la más reciente a la más vieja. */
+export async function listarLluvias(
+  db: SQLiteDatabase,
+  filtro: { loteId?: string; limite?: number } = {}
+): Promise<LluviaResumen[]> {
+  const { loteId = null, limite = -1 } = filtro;
+  return db.getAllAsync<LluviaResumen>(
+    `SELECT m.*, l.nombre AS lote_nombre FROM lluvias m JOIN lotes l ON l.id = m.lote_id
+     WHERE m.eliminado_en IS NULL AND (? IS NULL OR m.lote_id = ?)
+     ORDER BY m.fecha DESC, m.creado_en DESC LIMIT ?`,
+    [loteId, loteId, limite]
   );
-  return r.changes > 0;
+}
+
+export async function obtenerLluvia(db: SQLiteDatabase, id: string): Promise<LluviaMedida | null> {
+  return db.getFirstAsync<LluviaMedida>(
+    'SELECT * FROM lluvias WHERE id = ? AND eliminado_en IS NULL',
+    id
+  );
+}
+
+export async function guardarLluvia(db: SQLiteDatabase, m: LluviaMedida): Promise<void> {
+  const t = ahora();
+  await db.runAsync(
+    `INSERT INTO lluvias (id, lote_id, fecha, mm, creado_en, actualizado_en)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       lote_id = excluded.lote_id, fecha = excluded.fecha, mm = excluded.mm,
+       actualizado_en = excluded.actualizado_en`,
+    [m.id, m.lote_id, m.fecha, m.mm, t, t]
+  );
+}
+
+export async function eliminarLluvia(db: SQLiteDatabase, id: string): Promise<void> {
+  const t = ahora();
+  await db.runAsync('UPDATE lluvias SET eliminado_en = ?, actualizado_en = ? WHERE id = ?', [
+    t,
+    t,
+    id,
+  ]);
 }
 
 const SELECT_SIEMBRA = `
@@ -189,7 +257,18 @@ export async function guardarSiembra(
          fecha_siembra = excluded.fecha_siembra, fecha_fin = excluded.fecha_fin,
          dias_cosecha = excluded.dias_cosecha, notas = excluded.notas,
          actualizado_en = excluded.actualizado_en`,
-      [s.id, s.lote_id, s.cultivo, s.variedad, s.fecha_siembra, s.fecha_fin, s.dias_cosecha, s.notas, t, t]
+      [
+        s.id,
+        s.lote_id,
+        s.cultivo,
+        s.variedad,
+        s.fecha_siembra,
+        s.fecha_fin,
+        s.dias_cosecha,
+        s.notas,
+        t,
+        t,
+      ]
     );
     // El recordatorio de cosecha sigue a los días indicados en la siembra.
     await db.runAsync(
@@ -312,7 +391,18 @@ export async function guardarActividad(
          costo = excluded.costo, dias_espera = excluded.dias_espera, notas = excluded.notas,
          actualizado_en = excluded.actualizado_en`,
       [
-        a.id, a.siembra_id, a.tipo, a.fecha, a.detalle, a.cantidad, a.unidad, a.costo, a.dias_espera, a.notas, t, t,
+        a.id,
+        a.siembra_id,
+        a.tipo,
+        a.fecha,
+        a.detalle,
+        a.cantidad,
+        a.unidad,
+        a.costo,
+        a.dias_espera,
+        a.notas,
+        t,
+        t,
       ]
     );
     await db.runAsync(
@@ -426,7 +516,17 @@ async function escribirTarea(db: SQLiteDatabase, tarea: Tarea, t: string): Promi
      ON CONFLICT(id) DO UPDATE SET
        titulo = excluded.titulo, tipo = excluded.tipo, fecha = excluded.fecha, dia = excluded.dia,
        cada_dias = excluded.cada_dias, actualizado_en = excluded.actualizado_en`,
-    [tarea.id, tarea.siembra_id, tarea.titulo, tarea.tipo, tarea.fecha, tarea.dia, tarea.cada_dias, t, t]
+    [
+      tarea.id,
+      tarea.siembra_id,
+      tarea.titulo,
+      tarea.tipo,
+      tarea.fecha,
+      tarea.dia,
+      tarea.cada_dias,
+      t,
+      t,
+    ]
   );
 }
 
@@ -464,7 +564,11 @@ export async function completarTarea(
 
 export async function eliminarTarea(db: SQLiteDatabase, id: string): Promise<void> {
   const t = ahora();
-  await db.runAsync('UPDATE tareas SET eliminado_en = ?, actualizado_en = ? WHERE id = ?', [t, t, id]);
+  await db.runAsync('UPDATE tareas SET eliminado_en = ?, actualizado_en = ? WHERE id = ?', [
+    t,
+    t,
+    id,
+  ]);
 }
 
 /* Ventas */
@@ -497,7 +601,11 @@ export async function guardarVenta(db: SQLiteDatabase, v: Venta): Promise<void> 
 
 export async function eliminarVenta(db: SQLiteDatabase, id: string): Promise<void> {
   const t = ahora();
-  await db.runAsync('UPDATE ventas SET eliminado_en = ?, actualizado_en = ? WHERE id = ?', [t, t, id]);
+  await db.runAsync('UPDATE ventas SET eliminado_en = ?, actualizado_en = ? WHERE id = ?', [
+    t,
+    t,
+    id,
+  ]);
 }
 
 /* Ajustes de este teléfono */
@@ -510,9 +618,36 @@ export async function leerAjuste(db: SQLiteDatabase, clave: string): Promise<str
   return fila?.valor ?? null;
 }
 
-export async function guardarAjuste(db: SQLiteDatabase, clave: string, valor: string): Promise<void> {
+export async function guardarAjuste(
+  db: SQLiteDatabase,
+  clave: string,
+  valor: string
+): Promise<void> {
   await db.runAsync(
     'INSERT INTO ajustes (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor',
     [clave, valor]
   );
+}
+
+/* Pronóstico: se guarda por zona para verlo sin señal. Va en los ajustes porque vence en unos días. */
+
+export async function guardarPronostico(
+  db: SQLiteDatabase,
+  zona: string,
+  p: Pronostico
+): Promise<void> {
+  await guardarAjuste(db, `pronostico:${zona}`, JSON.stringify(p));
+}
+
+/** Sin zona, el último que se descargó. */
+export async function leerPronostico(
+  db: SQLiteDatabase,
+  zona: string | null = null
+): Promise<Pronostico | null> {
+  const fila = await db.getFirstAsync<{ valor: string }>(
+    `SELECT valor FROM ajustes WHERE clave LIKE 'pronostico:%' AND (? IS NULL OR clave = 'pronostico:' || ?)
+     ORDER BY json_extract(valor, '$.guardado') DESC LIMIT 1`,
+    [zona, zona]
+  );
+  return fila ? (JSON.parse(fila.valor) as Pronostico) : null;
 }

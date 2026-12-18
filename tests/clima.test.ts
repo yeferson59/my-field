@@ -3,9 +3,10 @@ import { test } from 'node:test';
 
 import { evaluarCultivo } from '../src/lib/aptitud.ts';
 import { temperaturaPorAltura } from '../src/lib/clima.ts';
-import { enLista } from '../src/lib/formato.ts';
-import { leerEstaciones, lluviaEn, resumirLluvia } from '../src/lib/lluvia.ts';
+import { enLista, fechaDia, hora } from '../src/lib/formato.ts';
+import { compararConNormal, leerEstaciones, lluviaEn, medidaPorMes, resumirLluvia } from '../src/lib/lluvia.ts';
 import { PLANTILLAS } from '../src/lib/plantillas.ts';
+import { descargarPronostico, describirLluvia, leerRespuesta, zonaDe } from '../src/lib/pronostico.ts';
 
 test('calcula la temperatura con la altura y la región', () => {
   assert.deepEqual(temperaturaPorAltura(1500, 'andina'), { media: 20, maxima: 25, minima: 15 });
@@ -83,4 +84,62 @@ test('dice qué se da bien según la temperatura', () => {
   assert.equal(evaluarCultivo('Plátano', 20)!.prefiere, '20\u00a0°C o más');
   assert.equal(evaluarCultivo('Ahuyama', 20), null); // sin fuente, no opina
   for (const p of PLANTILLAS) assert.ok(evaluarCultivo(p.nombre, 20), p.nombre);
+});
+
+test('suma lo medido por mes en los últimos doce', () => {
+  const r = medidaPorMes(
+    [
+      { fecha: '2026-12-18', mm: 10 }, { fecha: '2026-12-01', mm: 2.5 }, { fecha: '2026-03-31', mm: 0 },
+      { fecha: '2026-01-01', mm: 7 }, { fecha: '2025-12-31', mm: 99 }, { fecha: '2026-12-25', mm: 50 },
+    ],
+    '2026-12-18'
+  );
+  assert.deepEqual(r, [7, null, 0, null, null, null, null, null, null, null, null, 12.5]);
+  assert.equal(medidaPorMes([{ fecha: '2025-12-31', mm: 4 }], '2026-11-30')[11], 4); // del año pasado
+  assert.equal(medidaPorMes([{ fecha: '2026-03-01', mm: 4 }], '2027-01-31')[2], 4);
+  assert.deepEqual([130, 100, 70].map((mm) => compararConNormal(mm, 100)), ['más de lo normal', 'cerca de lo normal', 'menos de lo normal']);
+});
+
+const horasDe = (fechas: string[]) => fechas.flatMap((f) => Array.from({ length: 24 }, (_, h) => `${f}T${String(h).padStart(2, '0')}:00`));
+const respuesta = (lluvia: Record<number, number>) => ({
+  daily: { time: ['2026-12-18', '2026-12-19'], precipitation_probability_max: [90, null] },
+  hourly: { time: horasDe(['2026-12-18', '2026-12-19']), precipitation: Array.from({ length: 48 }, (_, h) => lluvia[h] ?? (h === 3 ? null : 0)) },
+});
+
+test('entiende el pronóstico y dice cuánto llueve y cuándo', () => {
+  const [hoy, manana] = leerRespuesta(respuesta({ 13: 8, 15: 4.04, 20: 1, 30: 0.2 }));
+  assert.deepEqual(hoy, { fecha: '2026-12-18', mm: 13, probabilidad: 90, cuando: 'la tarde' });
+  assert.deepEqual(manana, { fecha: '2026-12-19', mm: 0.2, probabilidad: null, cuando: null });
+  assert.equal(describirLluvia(hoy), 'Lluvia, unos 13\u00a0mm, sobre todo en la tarde');
+  assert.equal(describirLluvia(manana), 'Casi sin lluvia');
+  assert.equal(describirLluvia({ ...manana, probabilidad: 80 }), 'Puede lloviznar');
+  assert.equal(describirLluvia({ ...hoy, mm: 2, cuando: null }), 'Lluvia ligera, unos 2\u00a0mm');
+  assert.equal(describirLluvia({ ...hoy, mm: 35, cuando: null }), 'Lluvia fuerte, unos 35\u00a0mm');
+  for (const malo of [null, {}, { error: true }, { daily: { time: [] } }]) assert.throws(() => leerRespuesta(malo));
+  assert.equal(fechaDia('2026-12-19', '2026-12-18'), 'Mañana');
+  assert.equal(fechaDia('2026-12-20', '2026-12-18'), 'Domingo 20');
+  assert.deepEqual([[0, 5], [12, 0], [15, 5]].map(([h, m]) => hora(new Date(2026, 0, 1, h, m))), ['12:05', '12:00', '3:05'].map((t, i) => `${t}\u00a0${i ? 'p.' : 'a.'}\u00a0m.`));
+});
+
+test('al pedir el pronóstico solo sale la zona, y sin señal lo dice', async () => {
+  const original = globalThis.fetch;
+  const pedidas: string[] = [];
+  const responder = (f: () => Response | Promise<Response>) => {
+    globalThis.fetch = (async (url: string) => { pedidas.push(url); return f(); }) as any;
+  };
+  try {
+    responder(() => Response.json(respuesta({})));
+    assert.equal((await descargarPronostico(4.60971, -74.08175)).length, 2);
+    assert.match(pedidas[0], /latitude=4\.6&longitude=-74\.1&/);
+    assert.doesNotMatch(pedidas[0], /4\.60|74\.08/);
+    assert.equal(zonaDe(4.60971, -74.08175), '4.6,-74.1');
+    responder(() => { throw new TypeError('Network request failed'); });
+    assert.equal(await descargarPronostico(4.6, -74.1), 'sin-senal');
+    responder(() => new Response('<html>Ingresa al wifi</html>'));
+    assert.equal(await descargarPronostico(4.6, -74.1), 'sin-servicio');
+    responder(() => new Response('x', { status: 503 }));
+    assert.equal(await descargarPronostico(4.6, -74.1), 'sin-servicio');
+  } finally {
+    globalThis.fetch = original;
+  }
 });
