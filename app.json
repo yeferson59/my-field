@@ -8,6 +8,7 @@
     "scheme": "field",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.yeferson59.micampo",
       "icon": "./assets/images/icon.png",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "es"
@@ -53,6 +54,12 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Para medir tus lotes y guardar dónde quedan."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
         }
       ],
       "expo-sharing",

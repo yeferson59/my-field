@@ -3,6 +3,11 @@
 Cuaderno de campo para seguir cultivos. Funciona completo sin internet: todo se guarda en el
 teléfono (SQLite y archivos). Corre en iPhone y Android con el mismo código.
 
+## Instalar en el iPhone
+
+Para usarla en el campo sin el computador hay que instalarla desde una Mac: ver
+[INSTALAR-IPHONE.md](INSTALAR-IPHONE.md).
+
 ## Probar en el teléfono
 
 1. Instala **Expo Go** (App Store o Play Store). El proyecto usa Expo SDK 58.
