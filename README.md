@@ -1,56 +1,74 @@
-# Welcome to your Expo app 👋
+# Mi Campo
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Cuaderno de campo para seguir cultivos. Funciona completo sin internet: todo se guarda en el
+teléfono (SQLite y archivos). Corre en iPhone y Android con el mismo código.
 
-## Get started
+## Probar en el teléfono
 
-1. Install dependencies
+1. Instala **Expo Go** (App Store o Play Store). El proyecto usa Expo SDK 58.
+2. En la computadora, solo la primera vez: `npx expo login` (cuenta gratuita de Expo; el túnel la pide).
+3. Luego: `npm run movil`
+4. Escanea el código QR: con la cámara en iPhone, desde Expo Go en Android.
 
-   ```bash
-   npm install
-   ```
+`npm run movil` usa un túnel porque dentro de WSL el teléfono no alcanza la computadora por la red
+local. Mientras está abierto, quien tenga la dirección puede cargar la app (no tus datos, que están
+en el teléfono). Se cierra con Ctrl+C.
 
-2. Start the app
+## Comandos
 
-   ```bash
-   npx expo start
-   ```
+- `npm test`: pruebas de la base de datos y de los formatos
+- `npm run typecheck`: revisión de tipos
+- `npm run web`: vista previa en el navegador, solo para desarrollo
 
-In the output, you'll find options to open the app in a
+## Medir un lote
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+Se marcan las esquinas con el GPS, sin internet (`src/components/medidor.tsx`). Cada esquina promedia
+8 segundos de lecturas y el margen que se muestra sale de la precisión que informa el teléfono. Los
+cálculos están en `src/lib/terreno.ts`. El área es aproximada: no sirve para escrituras ni linderos.
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+La temperatura se calcula con la altura y la región de Colombia (`src/lib/clima.ts`), con las ecuaciones
+de Chaves y Jaramillo, Cenicafé, 1999. El teléfono no mide la temperatura del aire. Frente a 360
+estaciones del IDEAM, el error típico es de 0,6 °C.
 
-## Get a fresh project
+## Lluvia y qué sembrar
 
-When you're ready, run:
+Todo viene dentro de la app: no descarga nada ni envía la ubicación a ninguna parte.
 
-```bash
-npm run reset-project
-```
+- **Lluvia de cada mes** (`src/lib/lluvia.ts`): promedio de las tres estaciones más cercanas, a 40 km o
+  menos. Al esconder cada estación y calcularla con sus vecinas, el total del año falla un 11 % en el
+  caso típico y menos del 25 % en 8 de cada 10. `tests/clima.test.ts` repite esa prueba.
+- Los datos de `src/lib/estaciones.ts` son las
+  [Normales Climatológicas de Colombia](https://www.datos.gov.co/d/nsz2-kzcq) 1991-2020 del IDEAM, con
+  licencia CC BY-SA 4.0. Se actualizan con `node scripts/estaciones.mjs`.
+- **Qué se da bien** (`src/lib/aptitud.ts`): compara la temperatura del lote con la que pide cada
+  cultivo. Cada rango tiene su fuente anotada. Un cultivo sin fuente técnica se deja por fuera.
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Diseño
 
-### Other setup steps
+La pantalla es el campo: cielo arriba con lo que toca hoy, cada siembra como una parcela del color de
+su cultivo y la tierra debajo. El surco de cada parcela es su calendario: matas hasta hoy, semillas
+hasta la cosecha y banderas en los próximos recordatorios.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+- Colores en `src/lib/colores.ts`. El amarillo es solo para la acción principal. `tests/colores.test.ts`
+  comprueba que todo el texto se pueda leer, de día y de noche.
+- Letras: Sansita para títulos y Archivo para el resto (licencia OFL). Vienen dentro de la app.
+- El dibujo del surco se calcula en `src/lib/surco.ts` y se pinta en `src/components/surco.tsx`.
+- Íconos en `assets/iconos`, usados desde `src/components/icono.tsx`. Cultivos: Fluent Emoji de
+  Microsoft (MIT), salvo la yuca, que es propia. Acciones: Material Design Icons (Apache 2.0). El ícono
+  de la app también es propio y su original es `assets/icono-app.svg`.
 
-## Learn more
+## Estructura
 
-To learn more about developing your project with Expo, look at the following resources:
+- `src/app`: pantallas
+- `src/db/esquema.ts`: tablas. Para cambiarlas agrega una migración al final; no edites las viejas
+- `src/db/repositorio.ts`: todas las consultas
+- `src/lib/catalogo.ts`: tipos de actividad y unidades
+- `src/lib/plantillas.ts`: cultivos con sus tiempos y recordatorios. Para agregar uno, copia otro de
+  la lista y anota en `fuente` de dónde salen los días. Para que la app diga dónde se da bien, agrega
+  también su temperatura en `src/lib/aptitud.ts`
+- `src/lib/recordatorios.ts`: avisos del teléfono, a las 6 a. m. y sin internet
+- `src/db/copia.ts` y `src/lib/paquete.ts`: copia de seguridad (un `.zip` con `datos.json` y `fotos/`)
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Al eliminar, los registros se marcan (`eliminado_en`) y las fotos quedan en el teléfono. Los ids son
+UUID. Gracias a eso, restaurar una copia suma los datos sin duplicar ni revivir lo borrado: si un
+registro está en los dos lados, queda el modificado más tarde.
