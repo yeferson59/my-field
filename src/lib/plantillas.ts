@@ -41,13 +41,14 @@ export const PLANTILLAS: readonly Plantilla[] = [
     id: 'frijol',
     nombre: 'Fríjol',
     desde: 'siembra',
-    cosecha: [65, 80],
+    cosecha: [80, 95],
     tareas: [
       REVISAR,
       { dia: 15, tipo: 'deshierbe', titulo: 'Primer deshierbe' },
       { dia: 40, tipo: 'deshierbe', titulo: 'Segundo deshierbe' },
     ],
-    fuente: 'ICTA y CGIAR, fríjol arbustivo en Guatemala',
+    fuente:
+      'Corpoica, variedades de fríjol arbustivo (Colombia), e ICTA y CGIAR, labores (Guatemala)',
   },
   {
     id: 'papa',
@@ -123,17 +124,36 @@ export const PLANTILLAS: readonly Plantilla[] = [
   },
 ];
 
-const palabras = (texto: string) =>
+const palabras = (texto: string, corte = /[^a-z]+/) =>
   texto
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .split(/[^a-z]+/);
+    .split(corte)
+    .filter(Boolean);
 
 /** Reconoce el cultivo aunque lleve más texto: "Maíz amarillo" es maíz. "Papaya" no es papa. */
 export function plantillaDe(cultivo: string): Plantilla | null {
   const escritas = palabras(cultivo);
   return PLANTILLAS.find((p) => escritas.includes(p.id)) ?? null;
+}
+
+/** Igual para "Maíz" y "maiz amarillo": junta las siembras de un mismo cultivo. */
+export function claveCultivo(cultivo: string): string {
+  return plantillaDe(cultivo)?.id ?? palabras(cultivo).join(' ');
+}
+
+const CON_NUMEROS = /[^a-z0-9]+/; // "ICA V-305" y "ICA V-508" son distintas
+
+/** La variedad, esté en su casilla o en el nombre ("Maíz amarillo"). Vacía si no se sabe. */
+export function claveVariedad(cultivo: string, variedad: string | null): string {
+  const escrita = palabras(variedad ?? '', CON_NUMEROS).join(' ');
+  const plantilla = plantillaDe(cultivo);
+  if (escrita || !plantilla) return escrita;
+  const comunes = palabras(plantilla.nombre);
+  return palabras(cultivo, CON_NUMEROS)
+    .filter((p) => !comunes.includes(p))
+    .join(' ');
 }
 
 export function tiempoCosecha([min, max]: readonly [number, number]): string {

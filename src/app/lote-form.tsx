@@ -205,7 +205,10 @@ function Formulario({
             {v.punto.lat.toFixed(5)}, {v.punto.lon.toFixed(5)}
           </Texto>
         ) : (
-          <Texto v="suave">Si no lo vas a medir, párate en el lote y toca el botón.</Texto>
+          <Texto v="suave">
+            Si no lo vas a medir, párate en el lote y toca el botón. También anota la altura, sin
+            internet.
+          </Texto>
         )}
         <Boton
           tipo="secundario"

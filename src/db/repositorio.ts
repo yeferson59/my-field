@@ -482,6 +482,26 @@ export async function listarCosechado(
   );
 }
 
+export type CosechaPropia = {
+  siembra_id: string;
+  lote_id: string;
+  cultivo: string;
+  variedad: string | null;
+  /** Desde la siembra hasta la primera cosecha. */
+  dias: number;
+};
+
+/** Cuánto tardó cada siembra que ya dio cosecha. */
+export async function listarCosechasPropias(db: SQLiteDatabase): Promise<CosechaPropia[]> {
+  return db.getAllAsync<CosechaPropia>(
+    `SELECT s.id AS siembra_id, s.lote_id, s.cultivo, s.variedad,
+       CAST(julianday(MIN(a.fecha)) - julianday(s.fecha_siembra) AS INTEGER) AS dias
+     FROM siembras s JOIN actividades a ON a.siembra_id = s.id
+     WHERE s.eliminado_en IS NULL AND a.eliminado_en IS NULL AND a.tipo = 'cosecha'
+     GROUP BY s.id ORDER BY s.fecha_siembra`
+  );
+}
+
 /* Recordatorios */
 
 /** Solo los pendientes de siembras activas, del más próximo al más lejano. */

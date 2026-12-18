@@ -42,6 +42,13 @@ Todo viene dentro de la app: no descarga nada ni envía la ubicación a ninguna 
   licencia CC BY-SA 4.0. Se actualizan con `node scripts/estaciones.mjs`.
 - **Qué se da bien** (`src/lib/aptitud.ts`): compara la temperatura del lote con la que pide cada
   cultivo. Cada rango tiene su fuente anotada. Un cultivo sin fuente técnica se deja por fuera.
+- **Días hasta la cosecha** (`src/lib/duracion.ts`): se ajustan a la temperatura del lote, porque en
+  clima frío se tarda más. Parten de datos publicados en dos o más climas, con su fuente anotada, y
+  `tests/clima.test.ts` los compara con ensayos que no se usaron para calcularlos. Los recordatorios de
+  abono y deshierbe no se mueven.
+- **Cosechas propias** (`duracionPropia`): si ese cultivo ya dio cosecha en el lote, o en otro que no
+  difiera en más de 1 °C, se proponen esos días y no los calculados. Nunca se mezclan variedades que se
+  sabe que son distintas.
 
 ## Lluvia medida y pronóstico
 

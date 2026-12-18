@@ -1,5 +1,5 @@
 import type { Cosechado, Lote, Movimiento, SiembraResumen } from '../db/repositorio.ts';
-import { plantillaDe } from './plantillas.ts';
+import { claveCultivo, plantillaDe } from './plantillas.ts';
 
 export type Resumen = {
   gastado: number;
@@ -20,9 +20,7 @@ export function resumirCuentas(movimientos: Movimiento[], anio: string | null): 
   return {
     vendido,
     gastado: [...gastos.values()].reduce((s, valor) => s + valor, 0),
-    gastos: [...gastos]
-      .map(([tipo, valor]) => ({ tipo, valor }))
-      .sort((a, b) => b.valor - a.valor),
+    gastos: [...gastos].map(([tipo, valor]) => ({ tipo, valor })).sort((a, b) => b.valor - a.valor),
   };
 }
 
@@ -56,10 +54,9 @@ export function compararCosechas(
     const lote = lotes.find((l) => l.id === siembra.lote_id);
     const hectareas = lote?.area ? lote.area / (lote.unidad_area === 'ha' ? 1 : 10_000) : null;
     const sola = !siembras.some((otra) => coinciden(siembra, otra));
-    const plantilla = plantillaDe(siembra.cultivo);
-    const clave = plantilla?.id ?? siembra.cultivo.trim().toLowerCase();
+    const clave = claveCultivo(siembra.cultivo);
     const grupo = grupos.get(clave) ?? {
-      cultivo: plantilla?.nombre ?? siembra.cultivo.trim(),
+      cultivo: plantillaDe(siembra.cultivo)?.nombre ?? siembra.cultivo.trim(),
       resultados: [],
     };
     grupo.resultados.push({

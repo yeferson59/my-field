@@ -18,7 +18,16 @@ import {
 } from '@/db/repositorio';
 import { useConsulta } from '@/hooks/use-consulta';
 import { avisar, confirmar } from '@/lib/avisos';
-import { aFechaISO, dinero, fechaCorta, fechaSola, FIJO, numero, sumarDias } from '@/lib/formato';
+import {
+  aFechaISO,
+  diasEntre,
+  dinero,
+  fechaCorta,
+  fechaSola,
+  FIJO,
+  numero,
+  sumarDias,
+} from '@/lib/formato';
 import { avisoEspera, motivoEspera } from '@/lib/siembra';
 import { useTema } from '@/lib/tema';
 
@@ -85,6 +94,9 @@ export default function DetalleSiembra() {
   const hoy = aFechaISO(new Date());
   const hayCuentas = ventas.length > 0 || s.costo_total > 0 || cosechado.length > 0;
   const saldo = s.venta_total - s.costo_total;
+  const primeraCosecha = actividades
+    .filter((a) => a.tipo === 'cosecha')
+    .reduce<string | null>((f, a) => (!f || a.fecha < f ? a.fecha : f), null);
   return (
     <>
       <Stack.Screen options={{ headerTitle: '', headerStyle: { backgroundColor: color } }} />
@@ -181,9 +193,11 @@ export default function DetalleSiembra() {
         <Seccion titulo="Datos de la siembra">
           <Texto>
             Se sembró el {fechaSola(s.fecha_siembra)}.
-            {s.dias_cosecha && !s.fecha_fin
-              ? ` Cosecha aproximada desde el ${fechaSola(sumarDias(s.fecha_siembra, s.dias_cosecha))}.`
-              : ''}
+            {primeraCosecha
+              ? ` La primera cosecha fue a los ${diasEntre(s.fecha_siembra, primeraCosecha)} días.`
+              : s.dias_cosecha && !s.fecha_fin
+                ? ` Cosecha aproximada desde el ${fechaSola(sumarDias(s.fecha_siembra, s.dias_cosecha))}.`
+                : ''}
           </Texto>
           {s.notas ? <Texto>{s.notas}</Texto> : null}
           <Boton

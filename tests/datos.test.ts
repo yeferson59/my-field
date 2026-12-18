@@ -258,3 +258,17 @@ test('guarda el pronóstico de cada zona y recuerda el último', async () => {
   assert.deepEqual((await repo.leerPronostico(db))!.dias, [dia]);
   assert.equal(await repo.leerPronostico(db, '1.0,-70.0'), null);
 });
+
+test('sabe cuánto tardó cada siembra hasta su primera cosecha', async () => {
+  const db = await conDatos(); // s1 se sembró el 2026-11-01 y no se ha cosechado
+  assert.deepEqual(await repo.listarCosechasPropias(db), []);
+  await repo.guardarSiembra(db, { ...siembra, id: 's2', variedad: 'ICA V-305', fecha_siembra: '2026-01-10', fecha_fin: '2026-10-20' });
+  const cosecha = { ...actividad, siembra_id: 's2', tipo: 'cosecha', cantidad: null };
+  await repo.guardarActividad(db, { ...cosecha, id: 'c2', fecha: '2026-10-17' }, []);
+  await repo.guardarActividad(db, { ...cosecha, id: 'c1', fecha: '2026-10-10' }, []);
+  await repo.guardarActividad(db, { ...cosecha, id: 'c0', fecha: '2026-03-01' }, []);
+  await repo.eliminarActividad(db, 'c0');
+  assert.deepEqual((await repo.listarCosechasPropias(db)).map((c) => ({ ...c })), [{ siembra_id: 's2', lote_id: 'l1', cultivo: 'Maíz', variedad: 'ICA V-305', dias: 273 }]);
+  await repo.eliminarSiembra(db, 's2');
+  assert.deepEqual(await repo.listarCosechasPropias(db), []);
+});
