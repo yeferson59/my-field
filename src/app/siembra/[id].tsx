@@ -5,19 +5,21 @@ import { View } from 'react-native';
 
 import { Diario, FilaTarea } from '@/components/filas';
 import { PortadaSiembra } from '@/components/parcela';
-import { Boton, Fila, Hoja, Renglon, Seccion, Texto } from '@/components/ui';
+import { Boton, Cuenta, Fila, Hoja, Renglon, Seccion, Texto } from '@/components/ui';
 import {
   cambiarFinSiembra,
   eliminarSiembra,
+  esperaCosecha,
   listarActividades,
+  listarCosechado,
   listarTareas,
   listarVentas,
   obtenerSiembra,
-  totalCosechado,
 } from '@/db/repositorio';
 import { useConsulta } from '@/hooks/use-consulta';
 import { avisar, confirmar } from '@/lib/avisos';
 import { aFechaISO, dinero, fechaCorta, fechaSola, FIJO, numero, sumarDias } from '@/lib/formato';
+import { avisoEspera, motivoEspera } from '@/lib/siembra';
 import { useTema } from '@/lib/tema';
 
 export default function DetalleSiembra() {
@@ -31,14 +33,15 @@ export default function DetalleSiembra() {
       actividades: await listarActividades(base, { siembraId: id }),
       tareas: await listarTareas(base, { siembraId: id }),
       ventas: await listarVentas(base, id),
-      cosechado: await totalCosechado(base, id),
+      cosechado: await listarCosechado(base, id),
+      espera: await esperaCosecha(base, id, aFechaISO(new Date())),
     }),
     [id]
   );
   const { datos, recargar } = useConsulta(cargar);
 
   if (!datos) return <Hoja>{null}</Hoja>;
-  const { siembra: s, actividades, tareas, ventas, cosechado } = datos;
+  const { siembra: s, actividades, tareas, ventas, cosechado, espera } = datos;
   const medida = (cantidad: number, unidad: string | null) =>
     [numero(cantidad), unidad].filter(Boolean).join(FIJO);
   if (!s) {
@@ -79,12 +82,21 @@ export default function DetalleSiembra() {
   };
 
   const color = tema.parcela(s.cultivo);
+  const hoy = aFechaISO(new Date());
   const hayCuentas = ventas.length > 0 || s.costo_total > 0 || cosechado.length > 0;
   const saldo = s.venta_total - s.costo_total;
   return (
     <>
       <Stack.Screen options={{ headerTitle: '', headerStyle: { backgroundColor: color } }} />
       <Hoja color={color} portada={<PortadaSiembra siembra={s} tareas={tareas} />}>
+        {espera && !s.fecha_fin ? (
+          <View style={{ gap: 4 }}>
+            <Texto v="subtitulo" style={{ color: tema.peligro }}>
+              {avisoEspera(s, hoy)}
+            </Texto>
+            <Texto>{motivoEspera(espera, hoy)}</Texto>
+          </View>
+        ) : null}
         <View style={{ gap: 12 }}>
           {s.fecha_fin ? null : (
             <Boton
@@ -188,17 +200,5 @@ export default function DetalleSiembra() {
         </Seccion>
       </Hoja>
     </>
-  );
-}
-
-/** Renglón de cuentas: nombre a la izquierda y valor a la derecha, como en el cuaderno. */
-function Cuenta({ nombre, valor, total = false }: { nombre: string; valor: string; total?: boolean }) {
-  return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 }}>
-      <Texto v={total ? 'fuerte' : 'cuerpo'}>{nombre}</Texto>
-      <Texto v={total ? 'subtitulo' : 'fuerte'} accessibilityRole="text">
-        {valor}
-      </Texto>
-    </View>
   );
 }

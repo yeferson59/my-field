@@ -43,6 +43,15 @@ Todo viene dentro de la app: no descarga nada ni envía la ubicación a ninguna 
 - **Qué se da bien** (`src/lib/aptitud.ts`): compara la temperatura del lote con la que pide cada
   cultivo. Cada rango tiene su fuente anotada. Un cultivo sin fuente técnica se deja por fuera.
 
+## Fumigación y cuentas
+
+- **Días de espera para cosechar:** al anotar una fumigación se escribe el período de carencia de la
+  etiqueta. Hasta que se cumpla, Inicio y la siembra avisan, y anotar una cosecha pide confirmación.
+  Los días siempre los pone la persona: cambian con el producto y el cultivo, y la app no los adivina.
+- **Cuentas** (`src/lib/cuentas.ts`): lo gastado y vendido por año, y las cosechas de cada cultivo por
+  hectárea. Ese rendimiento no se calcula si dos siembras compartieron el lote, porque el área es la de
+  todo el lote.
+
 ## Diseño
 
 La pantalla es el campo: cielo arriba con lo que toca hoy, cada siembra como una parcela del color de

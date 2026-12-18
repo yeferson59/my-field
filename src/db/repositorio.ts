@@ -36,7 +36,12 @@ export type SiembraResumen = Siembra & {
   venta_total: number;
   num_actividades: number;
   ultima_fecha: string | null;
+  /** Primer día en que se puede cosechar, según lo fumigado. Puede haber pasado ya. */
+  cosechar_desde: string | null;
 };
+
+/** Una fumigación que todavía no deja cosechar. */
+export type Espera = { fecha: string; dias: number; detalle: string | null; desde: string };
 
 export type Actividad = {
   id: string;
@@ -47,6 +52,8 @@ export type Actividad = {
   cantidad: number | null;
   unidad: string | null;
   costo: number | null;
+  /** Después de fumigar, días que hay que esperar para cosechar. */
+  dias_espera: number | null;
   notas: string | null;
 };
 export type ActividadResumen = Actividad & {
@@ -142,7 +149,9 @@ const SELECT_SIEMBRA = `
     (SELECT COUNT(*) FROM actividades a
       WHERE a.siembra_id = s.id AND a.eliminado_en IS NULL) AS num_actividades,
     (SELECT MAX(a.fecha) FROM actividades a
-      WHERE a.siembra_id = s.id AND a.eliminado_en IS NULL) AS ultima_fecha
+      WHERE a.siembra_id = s.id AND a.eliminado_en IS NULL) AS ultima_fecha,
+    (SELECT MAX(date(a.fecha, '+' || a.dias_espera || ' days')) FROM actividades a
+      WHERE a.siembra_id = s.id AND a.dias_espera > 0 AND a.eliminado_en IS NULL) AS cosechar_desde
   FROM siembras s JOIN lotes l ON l.id = s.lote_id
   WHERE s.eliminado_en IS NULL`;
 
@@ -295,13 +304,16 @@ export async function guardarActividad(
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `INSERT INTO actividades
-         (id, siembra_id, tipo, fecha, detalle, cantidad, unidad, costo, notas, creado_en, actualizado_en)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (id, siembra_id, tipo, fecha, detalle, cantidad, unidad, costo, dias_espera, notas, creado_en, actualizado_en)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          siembra_id = excluded.siembra_id, tipo = excluded.tipo, fecha = excluded.fecha,
          detalle = excluded.detalle, cantidad = excluded.cantidad, unidad = excluded.unidad,
-         costo = excluded.costo, notas = excluded.notas, actualizado_en = excluded.actualizado_en`,
-      [a.id, a.siembra_id, a.tipo, a.fecha, a.detalle, a.cantidad, a.unidad, a.costo, a.notas, t, t]
+         costo = excluded.costo, dias_espera = excluded.dias_espera, notas = excluded.notas,
+         actualizado_en = excluded.actualizado_en`,
+      [
+        a.id, a.siembra_id, a.tipo, a.fecha, a.detalle, a.cantidad, a.unidad, a.costo, a.dias_espera, a.notas, t, t,
+      ]
     );
     await db.runAsync(
       `UPDATE fotos SET eliminado_en = ? WHERE actividad_id = ? AND eliminado_en IS NULL
@@ -334,16 +346,49 @@ export async function eliminarActividad(db: SQLiteDatabase, id: string): Promise
   });
 }
 
-/** Kilos, bultos, etc. cosechados en una siembra, sumados por unidad. */
-export async function totalCosechado(
+/** Si en esa fecha aún no se puede cosechar, la fumigación que más obliga a esperar. */
+export async function esperaCosecha(
   db: SQLiteDatabase,
-  siembraId: string
-): Promise<{ unidad: string | null; cantidad: number }[]> {
-  return db.getAllAsync(
-    `SELECT unidad, SUM(cantidad) AS cantidad FROM actividades
-     WHERE siembra_id = ? AND tipo = 'cosecha' AND cantidad IS NOT NULL AND eliminado_en IS NULL
-     GROUP BY unidad ORDER BY unidad`,
-    siembraId
+  siembraId: string,
+  fecha: string
+): Promise<Espera | null> {
+  return db.getFirstAsync<Espera>(
+    `SELECT * FROM (
+       SELECT fecha, dias_espera AS dias, detalle,
+         date(fecha, '+' || dias_espera || ' days') AS desde
+       FROM actividades WHERE siembra_id = ? AND dias_espera > 0 AND eliminado_en IS NULL
+     ) WHERE fecha <= ? AND desde > ? ORDER BY desde DESC LIMIT 1`,
+    [siembraId, fecha, fecha]
+  );
+}
+
+/* Cuentas */
+
+/** Lo gastado por año y tipo de actividad (`tipo`), y lo vendido por año (`tipo` es `null`). */
+export type Movimiento = { anio: string; tipo: string | null; valor: number };
+
+export async function listarMovimientos(db: SQLiteDatabase): Promise<Movimiento[]> {
+  return db.getAllAsync<Movimiento>(
+    `SELECT substr(fecha, 1, 4) AS anio, tipo, SUM(costo) AS valor FROM actividades
+       WHERE costo > 0 AND eliminado_en IS NULL GROUP BY 1, 2
+     UNION ALL
+     SELECT substr(fecha, 1, 4), NULL, SUM(valor) FROM ventas WHERE eliminado_en IS NULL GROUP BY 1`
+  );
+}
+
+export type Cosechado = { siembra_id: string; unidad: string | null; cantidad: number };
+
+/** Kilos, bultos, etc. cosechados por siembra, sumados por unidad. */
+export async function listarCosechado(
+  db: SQLiteDatabase,
+  siembraId: string | null = null
+): Promise<Cosechado[]> {
+  return db.getAllAsync<Cosechado>(
+    `SELECT siembra_id, unidad, SUM(cantidad) AS cantidad FROM actividades
+     WHERE tipo = 'cosecha' AND cantidad > 0 AND eliminado_en IS NULL
+       AND (? IS NULL OR siembra_id = ?)
+     GROUP BY siembra_id, unidad ORDER BY unidad`,
+    [siembraId, siembraId]
   );
 }
 

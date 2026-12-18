@@ -6,11 +6,13 @@ import { test } from 'node:test';
 
 import { MIGRACIONES, prepararBase } from '../src/db/esquema.ts';
 import * as repo from '../src/db/repositorio.ts';
+import { compararCosechas, resumirCuentas } from '../src/lib/cuentas.ts';
+import { avisoEspera, motivoEspera } from '../src/lib/siembra.ts';
 import { abrir } from './base.ts';
 
 const lote = { id: 'l1', nombre: 'La loma', area: 1.5, unidad_area: 'ha' as const, lat: null, lon: null, altura: null, contorno: null, region: null, notas: null };
 const siembra = { id: 's1', lote_id: 'l1', cultivo: 'Maíz', variedad: null, fecha_siembra: '2026-11-01', fecha_fin: null, dias_cosecha: null, notas: null };
-const actividad = { id: 'a1', siembra_id: 's1', tipo: 'abono', fecha: '2026-12-01', detalle: 'Urea', cantidad: 2, unidad: 'bultos', costo: 180000, notas: null };
+const actividad = { id: 'a1', siembra_id: 's1', tipo: 'abono', fecha: '2026-12-01', detalle: 'Urea', cantidad: 2, unidad: 'bultos', costo: 180000, dias_espera: null, notas: null };
 
 async function conDatos() {
   const db = abrir();
@@ -154,5 +156,69 @@ test('suma ventas y cosecha por siembra', async () => {
   assert.deepEqual([s.venta_total, s.costo_total], [300000, 180000]); // una suma no infla a la otra
   for (const [id, cantidad, unidad] of [['c1', 40, 'kg'], ['c2', 60, 'kg'], ['c3', 2, 'bultos']] as const)
     await repo.guardarActividad(db, { ...actividad, id, tipo: 'cosecha', cantidad, unidad }, []);
-  assert.deepEqual((await repo.totalCosechado(db, 's1')).map((c) => [c.unidad, c.cantidad]), [['bultos', 2], ['kg', 100]]);
+  assert.deepEqual((await repo.listarCosechado(db, 's1')).map((c) => [c.unidad, c.cantidad]), [['bultos', 2], ['kg', 100]]);
+});
+
+test('después de fumigar avisa desde cuándo se puede cosechar', async () => {
+  const db = await conDatos();
+  const fumigar = { ...actividad, tipo: 'fumigacion', detalle: 'Caldo', dias_espera: 14, fecha: '2026-12-10' };
+  await repo.guardarActividad(db, { ...fumigar, id: 'f1' }, []);
+  await repo.guardarActividad(db, { ...fumigar, id: 'f2', detalle: 'Azufre', dias_espera: 3, fecha: '2026-12-15' }, []);
+  await repo.guardarActividad(db, { ...fumigar, id: 'f3', dias_espera: 0, fecha: '2026-12-20' }, []);
+  // Manda la que más obliga a esperar, aunque no sea la última.
+  assert.deepEqual({ ...(await repo.esperaCosecha(db, 's1', '2026-12-16')) }, { fecha: '2026-12-10', dias: 14, detalle: 'Caldo', desde: '2026-12-24' });
+  assert.equal(await repo.esperaCosecha(db, 's1', '2026-12-24'), null); // ese día ya se puede
+  assert.equal(await repo.esperaCosecha(db, 's1', '2026-12-09'), null); // cosecha anterior a fumigar
+  assert.equal(await repo.esperaCosecha(db, 'otra', '2026-12-16'), null);
+  const s = (await repo.obtenerSiembra(db, 's1'))!;
+  assert.equal(s.cosechar_desde, '2026-12-24');
+  assert.equal(avisoEspera(s, '2026-12-23'), 'No coseches antes del 24 dic');
+  assert.equal(avisoEspera(s, '2026-12-24'), null);
+  assert.equal(avisoEspera({ ...s, fecha_fin: '2026-12-12' }, '2026-12-13'), null);
+  assert.equal(
+    motivoEspera((await repo.esperaCosecha(db, 's1', '2026-12-16'))!, '2026-12-16'),
+    'Fumigaste con Caldo el 10 dic y hay que esperar 14 días.'
+  );
+  await repo.eliminarActividad(db, 'f1');
+  assert.equal((await repo.obtenerSiembra(db, 's1'))!.cosechar_desde, '2026-12-18');
+});
+
+test('las cuentas suman por año y por tipo, sin lo eliminado', async () => {
+  const db = await conDatos(); // abono de 180.000 en 2026
+  await repo.guardarActividad(db, { ...actividad, id: 'a2', fecha: '2025-06-01', costo: 20000 }, []);
+  await repo.guardarActividad(db, { ...actividad, id: 'a3', tipo: 'riego', costo: 300000 }, []);
+  await repo.guardarActividad(db, { ...actividad, id: 'a4', costo: 999 }, []);
+  await repo.eliminarActividad(db, 'a4');
+  const venta = { id: 'v1', siembra_id: 's1', fecha: '2026-12-02', cantidad: null, unidad: null, valor: 700000, comprador: null, notas: null };
+  await repo.guardarVenta(db, venta);
+  const movimientos = await repo.listarMovimientos(db);
+  assert.deepEqual(resumirCuentas(movimientos, '2026'), {
+    vendido: 700000, gastado: 480000, gastos: [{ tipo: 'riego', valor: 300000 }, { tipo: 'abono', valor: 180000 }],
+  });
+  assert.deepEqual(resumirCuentas(movimientos, null).gastos[1], { tipo: 'abono', valor: 200000 });
+  assert.deepEqual(resumirCuentas(movimientos, '2025'), { vendido: 0, gastado: 20000, gastos: [{ tipo: 'abono', valor: 20000 }] });
+});
+
+test('compara el rendimiento por hectárea solo cuando se puede saber', async () => {
+  const db = abrir();
+  await prepararBase(db);
+  await repo.guardarLote(db, lote); // 1,5 ha
+  await repo.guardarLote(db, { ...lote, id: 'l2', nombre: 'El bajo', area: 5000, unidad_area: 'm²' as const });
+  await repo.guardarLote(db, { ...lote, id: 'l3', nombre: 'Sin medir', area: null });
+  const sembrar = (id: string, lote_id: string, desde: string, hasta: string | null, cultivo = 'Maíz') =>
+    repo.guardarSiembra(db, { ...siembra, id, lote_id, cultivo, fecha_siembra: desde, fecha_fin: hasta });
+  const cosechar = (siembra_id: string, cantidad: number, unidad = 'kg') =>
+    repo.guardarActividad(db, { ...actividad, id: `${siembra_id}${unidad}`, siembra_id, tipo: 'cosecha', cantidad, unidad, costo: null }, []);
+  await sembrar('a', 'l1', '2026-01-01', '2026-05-01'); await cosechar('a', 3000); // 2.000 kg/ha
+  await sembrar('b', 'l2', '2026-01-01', '2026-05-01', 'maíz amarillo'); await cosechar('b', 1500); // 3.000 kg/ha
+  await sembrar('c', 'l3', '2026-01-01', null); await cosechar('c', 900); // sin área
+  await sembrar('d', 'l1', '2026-05-01', '2026-09-01', 'Ahuyama'); await cosechar('d', 750); // empezó al terminar la otra
+  await sembrar('e', 'l2', '2026-06-01', null, 'Yuca'); await cosechar('e', 100); // comparte lote con la siguiente
+  await sembrar('f', 'l2', '2026-07-01', null, 'Fríjol'); await cosechar('f', 100); await cosechar('f', 2, 'bultos');
+  await sembrar('g', 'l1', '2026-10-01', null, 'Café'); // sin cosecha ni ventas: no sale
+  const grupos = compararCosechas(await repo.listarSiembras(db), await repo.listarLotes(db), await repo.listarCosechado(db));
+  assert.deepEqual(
+    grupos.map((g) => [g.cultivo, g.resultados.map((r) => [r.siembra.id, r.porHectarea?.cantidad ?? null])]),
+    [['Ahuyama', [['d', 500]]], ['Fríjol', [['f', null]]], ['Maíz', [['b', 3000], ['a', 2000], ['c', null]]], ['Yuca', [['e', null]]]]
+  );
 });

@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { openDatabaseAsync, useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useState } from 'react';
 import { Linking } from 'react-native';
@@ -26,6 +27,7 @@ const TEXTO_AVISOS = {
 } as const;
 
 export default function Mas() {
+  const router = useRouter();
   const db = useSQLiteContext();
   const { datos, recargar } = useConsulta(cargar);
   const [ocupado, setOcupado] = useState<'copia' | 'restaurar' | null>(null);
@@ -96,6 +98,10 @@ export default function Mas() {
 
   return (
     <Pantalla titulo="Más">
+      <Seccion titulo="Cuentas">
+        <Texto>Cuánto has gastado y vendido, y qué siembra te rindió más.</Texto>
+        <Boton tipo="secundario" titulo="Ver cuentas" onPress={() => router.push('/cuentas')} />
+      </Seccion>
       <Seccion titulo="Copia de seguridad">
         <Texto>
           Tus datos solo están en este teléfono. Guarda una copia en Archivos, en una memoria USB o

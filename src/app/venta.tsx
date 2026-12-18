@@ -10,7 +10,7 @@ import {
   guardarVenta,
   obtenerSiembra,
   obtenerVenta,
-  totalCosechado,
+  listarCosechado,
   type SiembraResumen,
   type Venta,
 } from '@/db/repositorio';
@@ -28,7 +28,7 @@ export default function PantallaVenta() {
     async (db: SQLiteDatabase) => {
       const venta = id ? await obtenerVenta(db, id) : null;
       const siembra = await obtenerSiembra(db, venta?.siembra_id ?? siembraId ?? '');
-      const cosechado = siembra ? await totalCosechado(db, siembra.id) : [];
+      const cosechado = siembra ? await listarCosechado(db, siembra.id) : [];
       return { venta, siembra, unidad: cosechado[0]?.unidad ?? null };
     },
     [id, siembraId]

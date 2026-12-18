@@ -101,6 +101,10 @@ export const MIGRACIONES: string[] = [
   ALTER TABLE lotes ADD COLUMN contorno TEXT;
   ALTER TABLE lotes ADD COLUMN region TEXT;
   `,
+  `
+  -- Días que hay que esperar para cosechar después de fumigar (período de carencia de la etiqueta).
+  ALTER TABLE actividades ADD COLUMN dias_espera INTEGER;
+  `,
 ];
 
 export async function prepararBase(db: SQLiteDatabase): Promise<void> {

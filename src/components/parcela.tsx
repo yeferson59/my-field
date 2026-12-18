@@ -8,7 +8,7 @@ import { Surco } from '@/components/surco';
 import { Texto } from '@/components/ui';
 import type { SiembraResumen, TareaResumen } from '@/db/repositorio';
 import { aFechaISO } from '@/lib/formato';
-import { edadSiembra, faltaCosecha } from '@/lib/siembra';
+import { avisoEspera, edadSiembra, faltaCosecha } from '@/lib/siembra';
 import { useTema } from '@/lib/tema';
 
 /** Una siembra como terreno: el color de su cultivo, el surco y la tierra debajo. */
@@ -49,7 +49,8 @@ export function Parcela({
   const tema = useTema();
   const color = tema.parcela(s.cultivo);
   const hoy = aFechaISO(new Date());
-  const estado = [edadSiembra(s, hoy), faltaCosecha(s, hoy)].filter(Boolean).join('. ');
+  const espera = avisoEspera(s, hoy);
+  const estado = [edadSiembra(s, hoy), faltaCosecha(s, hoy), espera].filter(Boolean).join('. ');
   return (
     <Pressable
       accessibilityRole="button"
@@ -67,6 +68,7 @@ export function Parcela({
                   {[s.cultivo, s.variedad].filter(Boolean).join(' ')}
                 </Texto>
                 <Texto>{s.lote_nombre}</Texto>
+                {espera ? <Texto v="fuerte">{espera}</Texto> : null}
               </View>
             </View>
           </Terreno>

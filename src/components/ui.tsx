@@ -203,6 +203,26 @@ export function Etiqueta({ texto, children }: { texto: string; children: ReactNo
   );
 }
 
+/** Renglón de cuentas: nombre a la izquierda y valor a la derecha, como en el cuaderno. */
+export function Cuenta({
+  nombre,
+  valor,
+  total = false,
+}: {
+  nombre: string;
+  valor: string;
+  total?: boolean;
+}) {
+  return (
+    <View style={estilos.cuenta}>
+      <Texto v={total ? 'fuerte' : 'cuerpo'}>{nombre}</Texto>
+      <Texto v={total ? 'subtitulo' : 'fuerte'} accessibilityRole="text">
+        {valor}
+      </Texto>
+    </View>
+  );
+}
+
 export function Campo({
   etiqueta,
   ayuda,
@@ -379,6 +399,12 @@ const estilos = StyleSheet.create({
   botonTexto: { fontFamily: letra.fuerte, fontSize: 18, lineHeight: 23, textAlign: 'center' },
   fila: { flexDirection: 'row', gap: 12 },
   renglon: { paddingVertical: 14 },
+  cuenta: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    columnGap: 12,
+  },
   campo: {
     minHeight: 56,
     borderTopLeftRadius: 10,

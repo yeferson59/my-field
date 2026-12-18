@@ -9,6 +9,7 @@ import { IconoActividad } from '@/components/icono';
 import { Boton, Campo, Etiqueta, Hoja, Mosaico, Opciones, Texto } from '@/components/ui';
 import {
   eliminarActividad,
+  esperaCosecha,
   guardarActividad,
   listarSiembras,
   obtenerActividad,
@@ -22,8 +23,17 @@ import { useConsulta } from '@/hooks/use-consulta';
 import { useFormulario } from '@/hooks/use-formulario';
 import { avisar, confirmar } from '@/lib/avisos';
 import { TIPOS, tipoDe } from '@/lib/catalogo';
-import { aFechaISO, dinero, leerDinero, leerNumero, numero } from '@/lib/formato';
+import {
+  aFechaISO,
+  dinero,
+  fechaSola,
+  leerDinero,
+  leerNumero,
+  numero,
+  sumarDias,
+} from '@/lib/formato';
 import { guardarFoto, uriFoto } from '@/lib/fotos';
+import { motivoEspera } from '@/lib/siembra';
 
 const OPCIONES_TIPO = TIPOS.map((t) => ({
   id: t.id as string,
@@ -94,6 +104,7 @@ function Formulario({
     cantidad: a?.cantidad != null ? String(a.cantidad).replace('.', ',') : '',
     unidad: a?.unidad ?? null,
     costo: a?.costo != null ? numero(a.costo) : '',
+    espera: a?.dias_espera != null ? String(a.dias_espera) : '',
     notas: a?.notas ?? tarea?.titulo ?? '',
     fotos: fotosGuardadas.map(
       (f): FotoForm => ({ id: f.id, uri: uriFoto(f.archivo), ancho: 0, alto: 0, archivo: f.archivo })
@@ -105,6 +116,8 @@ function Formulario({
   // Si cambia el tipo, una unidad que ya no aplica vuelve a la primera.
   const unidad = v.unidad && unidades.includes(v.unidad) ? v.unidad : (unidades[0] ?? null);
   const costo = leerDinero(v.costo);
+  const fumiga = v.tipo === 'fumigacion';
+  const espera = /^\d{1,3}$/.test(v.espera.trim()) ? Number(v.espera) : null;
 
   const guardar = () =>
     terminar(async () => {
@@ -125,6 +138,17 @@ function Formulario({
         avisar('Revisa el costo', 'Escribe solo el valor, por ejemplo 120.000.');
         return false;
       }
+      if (fumiga && v.espera.trim() && espera === null) {
+        avisar('Revisa los días de espera', 'Escribe solo el número, por ejemplo 14.');
+        return false;
+      }
+      if (v.tipo === 'cosecha') {
+        const falta = await esperaCosecha(db, v.siembraId, v.fecha);
+        const detalle = falta && `${motivoEspera(falta, aFechaISO(new Date()))} ¿Guardar la cosecha?`;
+        if (detalle && !(await confirmar('Todavía no se puede cosechar', detalle, 'Guardar'))) {
+          return false;
+        }
+      }
       // Primero los archivos y después la base: así nunca queda un registro sin su foto.
       const fotos: Foto[] = [];
       for (const f of v.fotos) {
@@ -141,6 +165,7 @@ function Formulario({
           cantidad,
           unidad: cantidad === null ? null : unidad,
           costo,
+          dias_espera: fumiga ? espera : null,
           notas: v.notas.trim() || null,
         },
         fotos,
@@ -197,6 +222,20 @@ function Formulario({
             onCambio={(u) => cambiar({ unidad: u })}
           />
         </>
+      ) : null}
+      {fumiga ? (
+        <Campo
+          etiqueta="Días de espera para cosechar (opcional)"
+          placeholder="14"
+          keyboardType="number-pad"
+          value={v.espera}
+          ayuda={
+            espera
+              ? `Podrás cosechar desde el ${fechaSola(sumarDias(v.fecha, espera))}.`
+              : 'Está en la etiqueta del producto como “período de carencia”, para cada cultivo.'
+          }
+          onChangeText={(dias) => cambiar({ espera: dias })}
+        />
       ) : null}
       <Campo
         etiqueta="Costo (opcional)"
