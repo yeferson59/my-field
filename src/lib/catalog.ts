@@ -15,7 +15,7 @@ export const ACTIVITY_TYPES = [
   { id: 'harvest', name: 'Cosecha', units: ['kg', 'bultos', 'cajas'], detail: null },
   { id: 'transport', name: 'Transporte', units: ['viajes', 'kg'], detail: 'Qué llevaste' },
   { id: 'rent', name: 'Arriendo', units: ['meses'], detail: 'De qué' },
-  { id: 'other', name: 'Otra', units: ['jornales', 'horas', 'kg'], detail: 'Qué hiciste' },
+  { id: 'other', name: 'Otra', units: ['jornales', 'horas', 'kg', 'unidades'], detail: 'Qué hiciste' },
 ] as const satisfies readonly {
   id: string
   name: string
@@ -45,7 +45,21 @@ export type ExpenseType = (typeof EXPENSE_TYPES)[number]
 
 /** Name of anything money was spent on, be it an activity or a farm expense. */
 export const spendingName = (type: string): string =>
-  EXPENSE_TYPES.find((t) => t.id === type)?.name ?? activityTypeFor(type).name
+  type === 'lost'
+    ? 'Dañado o perdido'
+    : (EXPENSE_TYPES.find((t) => t.id === type)?.name ?? activityTypeFor(type).name)
+
+/** What can be kept in the store. Each `id` is the activity type it is used in. */
+export const SUPPLY_TYPES = [
+  { id: 'fertilizer', name: 'Abono' },
+  { id: 'spraying', name: 'Para fumigar' },
+  { id: 'seed', name: 'Semilla' },
+  { id: 'other', name: 'Otro insumo' },
+] as const satisfies readonly { id: ActivityType['id'], name: string }[]
+
+/** The units of its activity, except the ones that measure work. */
+export const supplyUnits = (type: string): string[] =>
+  activityTypeFor(type).units.filter((unit) => unit !== 'jornales' && unit !== 'horas')
 
 /** In a budget, almost any work can also be counted in days of labor. */
 export function budgetUnits({ id, units }: ActivityType): string[] {
@@ -53,7 +67,7 @@ export function budgetUnits({ id, units }: ActivityType): string[] {
   return [...new Set<string>([...units, 'jornales'])]
 }
 
-const SINGULAR: Record<string, string> = { jornales: 'jornal', meses: 'mes' }
+const SINGULAR: Record<string, string> = { jornales: 'jornal', meses: 'mes', unidades: 'unidad' }
 
 /** "bultos" → "bulto" */
 export const singularUnit = (unit: string): string => SINGULAR[unit] ?? unit.replace(/s$/, '')

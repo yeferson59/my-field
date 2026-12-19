@@ -24,7 +24,7 @@ const OTHER_CROP: number = require('@/assets/icons/crops/other.png')
 
 /** White symbol on its own color, to recognize the activity or the expense without reading. */
 const ACTIVITIES: Record<
-  ActivityType['id'] | ExpenseType['id'],
+  ActivityType['id'] | ExpenseType['id'] | 'lost',
   { image: number, color: string }
 > = {
   land: { image: require('@/assets/icons/actions/land.png'), color: '#6B5410' },
@@ -43,6 +43,7 @@ const ACTIVITIES: Record<
   labor: { image: require('@/assets/icons/actions/labor.png'), color: '#1F6F5C' },
   utilities: { image: require('@/assets/icons/actions/utilities.png'), color: '#8A6100' },
   taxes: { image: require('@/assets/icons/actions/taxes.png'), color: '#5B4A8A' },
+  lost: { image: require('@/assets/icons/actions/remove.png'), color: '#8B2E2E' },
   other: { image: require('@/assets/icons/actions/other.png'), color: '#4B5563' },
 }
 

@@ -14,15 +14,18 @@ import {
   getTask,
   harvestWait,
   listPlantings,
+  listSupplies,
   saveActivity,
   type Activity,
   type Photo,
   type PlantingSummary,
+  type SupplySummary,
   type Task,
 } from '@/db/repository'
 import { useForm } from '@/hooks/use-form'
 import { useQuery } from '@/hooks/use-query'
 import { parseOwed } from '@/lib/accounts'
+import { formatQuantity } from '@/lib/budget'
 import { ACTIVITY_TYPES, activityTypeFor } from '@/lib/catalog'
 import { askConfirmation, showAlert } from '@/lib/dialogs'
 import {
@@ -43,12 +46,16 @@ const TYPE_OPTIONS = ACTIVITY_TYPES.map((t) => ({
   icon: <ActivityIcon type={t.id} size={42} />,
 }))
 
+/** Chosen when nothing came out of the store. */
+const NOT_STORED = 'none'
+
 export default function ActivityScreen() {
   const router = useRouter()
-  const { id, plantingId, taskId } = useLocalSearchParams<{
+  const { id, plantingId, taskId, supplyId } = useLocalSearchParams<{
     id?: string
     plantingId?: string
     taskId?: string
+    supplyId?: string
   }>()
   const load = useCallback(
     async (db: SQLiteDatabase) => {
@@ -58,7 +65,11 @@ export default function ActivityScreen() {
       const plantings = (await listPlantings(db)).filter(
         (planting) => !planting.ended_on || planting.id === selected
       )
-      return { existing, plantings, task, selected }
+      // What ran out cannot be used, except by the activity that already used it.
+      const supplies = (await listSupplies(db)).filter(
+        (supply) => supply.stock > 0 || supply.id === existing?.activity.supply_id
+      )
+      return { existing, plantings, task, selected, supplies }
     },
     [id, plantingId, taskId]
   )
@@ -76,6 +87,8 @@ export default function ActivityScreen() {
           plantings={data.plantings}
           plantingId={data.selected}
           task={data.task}
+          supplies={data.supplies}
+          supplyId={supplyId}
           activity={data.existing?.activity ?? null}
           savedPhotos={data.existing?.photos ?? []}
         />
@@ -88,18 +101,25 @@ function Form({
   plantings,
   plantingId,
   task,
+  supplies,
+  supplyId,
   activity,
   savedPhotos,
 }: {
   plantings: PlantingSummary[]
   plantingId?: string
   task: Task | null
+  supplies: SupplySummary[]
+  supplyId?: string
   activity: Activity | null
   savedPhotos: Photo[]
 }) {
   const db = useSQLiteContext()
   const [id] = useState(() => activity?.id ?? randomUUID())
   const [nextId] = useState(() => randomUUID())
+  // What came out of the store is worked out when saving: here only the rest is written.
+  const otherCost =
+    activity?.cost != null ? activity.cost - (activity.supply_cost ?? 0) || null : null
   const {
     values: v,
     update,
@@ -108,12 +128,17 @@ function Form({
   } = useForm({
     plantingId:
       activity?.planting_id ?? plantingId ?? (plantings.length === 1 ? plantings[0].id : null),
-    type: activity?.type ?? task?.type ?? null,
+    type:
+      activity?.type ??
+      task?.type ??
+      supplies.find((supply) => supply.id === supplyId)?.type ??
+      null,
+    supplyId: activity?.supply_id ?? supplyId ?? null,
     date: activity?.date ?? toISODate(new Date()),
     detail: activity?.detail ?? '',
     quantity: activity?.quantity != null ? String(activity.quantity).replace('.', ',') : '',
     unit: activity?.unit ?? null,
-    cost: activity?.cost != null ? formatNumber(activity.cost) : '',
+    cost: otherCost !== null ? formatNumber(otherCost) : '',
     owed: activity?.owed != null ? formatNumber(activity.owed) : '',
     wait: activity?.waiting_days != null ? String(activity.waiting_days) : '',
     notes: activity?.notes ?? task?.title ?? '',
@@ -131,8 +156,13 @@ function Form({
   const typeId = isPlan && v.type === 'harvest' ? null : v.type
   const type = typeId ? activityTypeFor(typeId) : null
   const units: readonly string[] = type?.units ?? []
+  const choices = supplies.filter((s) => s.type === typeId)
+  const supply = choices.find((s) => s.id === v.supplyId) ?? null
   // When the type changes, a unit that no longer applies goes back to the first one.
   const unit = v.unit && units.includes(v.unit) ? v.unit : (units[0] ?? null)
+  const available = supply
+    ? supply.stock + (supply.id === activity?.supply_id ? (activity.quantity ?? 0) : 0)
+    : 0
   const cost = parseMoney(v.cost)
   const isSpraying = typeId === 'spraying'
   const wait = /^\d{1,3}$/.test(v.wait.trim()) ? Number(v.wait) : null
@@ -150,6 +180,10 @@ function Form({
       const quantity = units.length > 0 ? parseNumber(v.quantity) : null
       if (units.length > 0 && v.quantity.trim() && quantity === null) {
         showAlert('Revisa la cantidad', 'Escribe solo el número, por ejemplo 2,5.')
+        return false
+      }
+      if (supply && !quantity) {
+        showAlert('Falta la cantidad', `Escribe cuánto usaste, en ${supply.unit}.`)
         return false
       }
       if (v.cost.trim() && cost === null) {
@@ -186,11 +220,13 @@ function Form({
           planting_id: v.plantingId,
           type: typeId,
           date: v.date,
-          detail: (type.detail && v.detail.trim()) || null,
+          detail: supply ? supply.name : (type.detail && v.detail.trim()) || null,
           quantity,
-          unit: quantity === null ? null : unit,
+          unit: quantity === null ? null : supply ? supply.unit : unit,
           cost,
           owed,
+          supply_id: supply?.id ?? null,
+          supply_cost: null, // `saveActivity` adds it to the cost
           waiting_days: isSpraying ? wait : null,
           notes: v.notes.trim() || null,
         },
@@ -200,8 +236,10 @@ function Form({
     })
 
   const remove = async () => {
-    if (!(await askConfirmation('¿Eliminar esta actividad?', 'No podrás deshacerlo.', 'Eliminar')))
-      return
+    const detail = activity?.supply_id
+      ? 'Lo que usaste vuelve a la bodega. No podrás deshacerlo.'
+      : 'No podrás deshacerlo.'
+    if (!(await askConfirmation('¿Eliminar esta actividad?', detail, 'Eliminar'))) return
     await submit(() => deleteActivity(db, id))
   }
 
@@ -231,14 +269,36 @@ function Form({
         />
       </Label>
       <DateField label="Fecha" value={v.date} onChange={(date) => update({ date })} />
-      {type?.detail ? (
+      {choices.length > 0 ? (
+        <Label text="¿Salió de la bodega?">
+          <Options
+            options={[
+              ...choices.map(({ id: choice, name }) => ({ id: choice, name })),
+              { id: NOT_STORED, name: 'No' },
+            ]}
+            value={supply?.id ?? NOT_STORED}
+            onChange={(next) => update({ supplyId: next })}
+          />
+        </Label>
+      ) : null}
+      {type?.detail && !supply ? (
         <Field
           label={`${type.detail} (opcional)`}
           value={v.detail}
           onChangeText={(detail) => update({ detail })}
         />
       ) : null}
-      {units.length > 0 ? (
+      {supply ? (
+        <Field
+          label={`Cuánto usaste (${supply.unit})`}
+          keyboardType="decimal-pad"
+          value={v.quantity}
+          help={`${
+            available > 0 ? `Puedes usar hasta ${formatQuantity(available, supply.unit)}. ` : ''
+          }Su costo se calcula solo, con lo que pagaste.`}
+          onChangeText={(quantity) => update({ quantity })}
+        />
+      ) : units.length > 0 ? (
         <>
           <Field
             label="Cantidad (opcional)"
@@ -268,7 +328,7 @@ function Form({
         />
       ) : null}
       <Field
-        label="Costo (opcional)"
+        label={supply ? 'Otro costo, como jornales (opcional)' : 'Costo (opcional)'}
         keyboardType="decimal-pad"
         value={v.cost}
         help={cost !== null ? `Se guardará como ${formatMoney(cost)}` : undefined}

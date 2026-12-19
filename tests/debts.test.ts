@@ -15,7 +15,7 @@ const planting = (id: string, extra = {}) => ({
   id, plot_id: 'l1', crop: 'Maíz', variety: null, planted_on: '2026-01-01', ended_on: null, days_to_harvest: 120, planned: 0 as 0 | 1, notes: null, ...extra,
 })
 const activity = (id: string, extra = {}) => ({
-  id, planting_id: 's1', type: 'fertilizer', date: '2026-02-01', detail: null as string | null, quantity: null, unit: null, cost: 100000 as number | null, owed: null as number | null, waiting_days: null, notes: null, ...extra,
+  id, planting_id: 's1', type: 'fertilizer', date: '2026-02-01', detail: null as string | null, quantity: null, unit: null, cost: 100000 as number | null, owed: null as number | null, waiting_days: null, supply_id: null, supply_cost: null, notes: null, ...extra,
 })
 const sale = { id: 'v1', planting_id: 's1', date: '2026-06-01', quantity: null, unit: null, value: 500000, owed: 200000 as number | null, buyer: 'Don Luis', notes: null }
 

@@ -88,7 +88,10 @@ export default function PlantingScreen() {
           '¿Eliminar esta siembra?',
           'También se borrarán sus actividades, fotos, ventas, presupuesto y recordatorios.',
         ]
-    if (!(await askConfirmation(title, detail, 'Eliminar'))) return
+    const returned = activities.some((activity) => activity.supply_id)
+      ? ' Lo que usó de la bodega vuelve a ella.'
+      : ''
+    if (!(await askConfirmation(title, detail + returned, 'Eliminar'))) return
     await attempt(async () => {
       await deletePlanting(db, planting.id)
       router.back()

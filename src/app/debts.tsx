@@ -12,7 +12,12 @@ import { askConfirmation, showAlert } from '@/lib/dialogs'
 import { formatMoney, plainDate } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 
-const PATHS = { sale: '/sale', activity: '/activity', expense: '/expense' } as const
+const PATHS = {
+  sale: '/sale',
+  activity: '/activity',
+  expense: '/expense',
+  purchase: '/stock-entry',
+} as const
 
 /** "Don Luis", or what was sold or bought if there is no name. */
 const nameOf = ({ kind, type, detail, crop }: Debt): string =>
@@ -58,8 +63,8 @@ export default function DebtsScreen() {
       {title}
       <Sheet>
         <AppText>
-          Aquí aparece lo fiado. Se anota en cada venta o gasto, en la casilla de lo que falta por
-          pagar. Toca el círculo cuando quede pago.
+          Aquí aparece lo fiado. Se anota en cada venta, gasto o compra, en la casilla de lo que falta
+          por pagar. Toca el círculo cuando quede pago.
         </AppText>
         {groups.map(({ title: name, total, debts, empty, partial }) => (
           <Section key={name} title={name}>
@@ -116,7 +121,11 @@ function DebtRow({
             <Ledger name={nameOf(debt)} value={formatMoney(owed)} />
             <AppText v="muted">
               Desde el {plainDate(date)}
-              {crop ? `, ${crop.toLowerCase()} en ${plot_name}` : ', gasto de la finca'}
+              {crop
+                ? `, ${crop.toLowerCase()} en ${plot_name}`
+                : kind === 'purchase'
+                  ? ', para la bodega'
+                  : ', gasto de la finca'}
             </AppText>
           </View>
         </Pressable>

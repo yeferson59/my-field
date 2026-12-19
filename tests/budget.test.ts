@@ -59,7 +59,7 @@ const activity = {
   quantity: null,
   unit: null,
   cost: 120000,
-  waiting_days: null, owed: null,
+  waiting_days: null, supply_id: null, supply_cost: null, owed: null,
   notes: null,
 }
 const expected = { expected_quantity: 30, expected_unit: 'bultos', expected_price: 40000 }

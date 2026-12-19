@@ -275,6 +275,39 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE activities ADD COLUMN owed REAL;
   ALTER TABLE expenses ADD COLUMN owed REAL;
   `,
+  `
+  -- The store: what is bought and kept to be used later. unit: the one it is used in.
+  CREATE TABLE supplies (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+
+  -- kind: 'purchase' or 'loss' (spoiled, lost or given away). cost: what was paid, or what was lost.
+  CREATE TABLE stock_entries (
+    id TEXT PRIMARY KEY NOT NULL,
+    supply_id TEXT NOT NULL REFERENCES supplies(id),
+    kind TEXT NOT NULL,
+    date TEXT NOT NULL,
+    quantity REAL NOT NULL,
+    cost REAL NOT NULL,
+    owed REAL,
+    detail TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  CREATE INDEX idx_stock_entries_supply ON stock_entries(supply_id, date);
+
+  -- supply_cost: the part of cost that came out of the store.
+  ALTER TABLE activities ADD COLUMN supply_id TEXT REFERENCES supplies(id);
+  ALTER TABLE activities ADD COLUMN supply_cost REAL;
+  CREATE INDEX idx_activities_supply ON activities(supply_id);
+  `,
 ]
 
 export async function prepareDatabase(db: SQLiteDatabase): Promise<void> {

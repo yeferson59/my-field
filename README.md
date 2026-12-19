@@ -92,8 +92,15 @@ Todo viene dentro de la app: no descarga nada ni envía la ubicación a ninguna 
 - **Gastos de la finca** (`src/app/expense.tsx`, tabla `expenses`): herramientas, cercas y lo que sirve a
   todos los lotes. Bajan la ganancia total, pero no se reparten entre los cultivos: cualquier reparto
   sería inventado y haría ver peor una siembra que otra.
-- **Fiado** (`src/app/debts.tsx`, columna `owed`): lo que falta por pagar de una venta o un gasto. Las
-  cuentas suman el valor completo desde el primer día. Al quedar pago solo se borra la deuda.
+- **Fiado** (`src/app/debts.tsx`, columna `owed`): lo que falta por pagar de una venta, un gasto o una
+  compra. Las cuentas suman la venta o el gasto completo desde el primer día. Al quedar pago solo se
+  borra la deuda.
+- **Bodega** (`src/app/store.tsx`, tablas `supplies` y `stock_entries`): lo que se compra para usar
+  después. Comprar no es un gasto todavía. Al usarlo en una siembra se descuenta y se le carga su costo,
+  y lo que se daña cuenta como gasto de la finca. Así cada peso se cuenta una sola vez.
+- **A qué precio se carga** (`src/lib/stock.ts`): sale primero lo que se compró primero, a lo que costó.
+  Corregir una compra vuelve a calcular lo que ya se usó de ella (`recost` en `src/db/repository.ts`).
+  No deja usar más de lo que hay.
 
 ## Diseño
 

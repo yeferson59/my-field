@@ -11,6 +11,7 @@ import {
   listHarvested,
   listPlantings,
   listPlots,
+  listSupplies,
   listTransactions,
 } from '@/db/repository'
 import { useQuery } from '@/hooks/use-query'
@@ -24,7 +25,8 @@ const ALL = 'all'
 const load = async (db: SQLiteDatabase) => ({
   transactions: await listTransactions(db),
   farmExpenses: await listExpenses(db),
-  debts: sumDebts(await listDebts(db)),
+  debts: await listDebts(db),
+  supplies: await listSupplies(db),
   harvests: compareHarvests(await listPlantings(db), await listPlots(db), await listHarvested(db)),
 })
 
@@ -36,11 +38,22 @@ export default function AccountsScreen() {
   const title = <Stack.Screen options={{ title: 'Cuentas' }} />
   if (!data) return title
 
-  const { transactions, farmExpenses, debts, harvests } = data
+  const { transactions, farmExpenses, debts, supplies, harvests } = data
   const years = [...new Set(transactions.map((transaction) => transaction.year))].sort().reverse()
   const year = selected ?? years[0]
   const { spent, farm, sold, expenses } = summarizeAccounts(transactions, year === ALL ? null : year)
   const balance = sold - spent
+  const { toCollect, toPay } = sumDebts(debts)
+  const debtNotes = [
+    debts.some((debt) => debt.kind !== 'purchase')
+      ? 'Las ventas y los gastos ya están contados arriba, aunque la plata no se haya movido.'
+      : null,
+    debts.some((debt) => debt.kind === 'purchase')
+      ? 'Las compras de la bodega cuentan como gasto cuando las usas.'
+      : null,
+  ]
+  const lost = expenses.find((expense) => expense.type === 'lost')
+  const stored = supplies.reduce((sum, supply) => sum + Math.max(0, supply.value), 0)
   const shown = farmExpenses.filter((expense) => year === ALL || expense.date.startsWith(year))
   return (
     <>
@@ -98,18 +111,23 @@ export default function AccountsScreen() {
             ) : null}
           </>
         ) : null}
-        {debts.toCollect > 0 || debts.toPay > 0 ? (
+        {debts.length > 0 ? (
           <Section title="Por cobrar y por pagar">
             <View style={{ gap: 6 }}>
-              {debts.toCollect > 0 ? (
-                <Ledger name="Te deben" value={formatMoney(debts.toCollect)} />
-              ) : null}
-              {debts.toPay > 0 ? <Ledger name="Debes" value={formatMoney(debts.toPay)} /> : null}
+              {toCollect > 0 ? <Ledger name="Te deben" value={formatMoney(toCollect)} /> : null}
+              {toPay > 0 ? <Ledger name="Debes" value={formatMoney(toPay)} /> : null}
             </View>
-            <AppText v="muted">
-              Ya está contado arriba como vendido o gastado, aunque la plata no se haya movido.
-            </AppText>
+            <AppText v="muted">{debtNotes.filter(Boolean).join(' ')}</AppText>
             <Button type="secondary" title="Ver lo pendiente" onPress={() => router.push('/debts')} />
+          </Section>
+        ) : null}
+        {stored > 0 ? (
+          <Section title="En la bodega">
+            <Ledger name="Guardado en insumos" value={formatMoney(stored)} />
+            <AppText v="muted">
+              Todavía no está contado como gasto. Se le carga a cada siembra cuando lo usas.
+            </AppText>
+            <Button type="secondary" title="Ver bodega" onPress={() => router.push('/store')} />
           </Section>
         ) : null}
         <Section title="Gastos de la finca">
@@ -117,7 +135,7 @@ export default function AccountsScreen() {
             Herramientas, cercas, arriendo y lo que sirve a todos los lotes. Bajan la ganancia total,
             pero no se le cargan a ningún cultivo.
           </AppText>
-          {shown.length > 0 ? (
+          {shown.length > 0 || lost ? (
             <View>
               {shown.map((expense, i) => (
                 <LedgerRow
@@ -141,6 +159,17 @@ export default function AccountsScreen() {
                   </View>
                 </LedgerRow>
               ))}
+              {lost ? (
+                <LedgerRow first={shown.length === 0} onPress={() => router.push('/store')}>
+                  <View style={styles.row}>
+                    <ActivityIcon type="lost" />
+                    <View style={{ flex: 1 }}>
+                      <Ledger name={spendingName('lost')} value={formatMoney(lost.value)} />
+                      <AppText v="muted">De la bodega</AppText>
+                    </View>
+                  </View>
+                </LedgerRow>
+              ) : null}
             </View>
           ) : null}
           <Button

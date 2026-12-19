@@ -1,6 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite'
 
 import type { Forecast } from '../lib/forecast.ts'
+import { formatNumber } from '../lib/format.ts'
+import { allocateCosts, NOTHING } from '../lib/stock.ts'
 
 export type AreaUnit = 'ha' | 'm²'
 
@@ -65,9 +67,14 @@ export type Activity = {
   detail: string | null
   quantity: number | null
   unit: string | null
+  /** Everything it cost, including `supply_cost`. */
   cost: number | null
   /** The part of `cost` that has not been paid yet, or `null`. */
   owed: number | null
+  /** What was taken from the store, or `null`. Then `quantity` is in its unit. */
+  supply_id: string | null
+  /** What that was worth. `saveActivity` works it out: the rest of `cost` is what the person wrote. */
+  supply_cost: number | null
   /** Days to wait before harvesting, after spraying. */
   waiting_days: number | null
   notes: string | null
@@ -328,6 +335,11 @@ export async function setPlantingEnd(
 export async function deletePlanting(db: SQLiteDatabase, id: string): Promise<void> {
   const t = now()
   await db.withTransactionAsync(async () => {
+    const supplies = await db.getAllAsync<{ supply_id: string }>(
+      `SELECT DISTINCT supply_id FROM activities
+       WHERE planting_id = ? AND supply_id IS NOT NULL AND deleted_at IS NULL`,
+      id
+    )
     await db.runAsync(
       `UPDATE photos SET deleted_at = ? WHERE deleted_at IS NULL
          AND activity_id IN (SELECT id FROM activities WHERE planting_id = ?)`,
@@ -350,6 +362,7 @@ export async function deletePlanting(db: SQLiteDatabase, id: string): Promise<vo
       t,
       id,
     ])
+    for (const { supply_id } of supplies) await recost(db, supply_id, t)
   })
 }
 
@@ -406,15 +419,16 @@ export async function saveActivity(
   task?: DoneTask
 ): Promise<void> {
   const t = now()
-  await db.withTransactionAsync(async () => {
+  const write = async () => {
     await db.runAsync(
       `INSERT INTO activities
-         (id, planting_id, type, date, detail, quantity, unit, cost, owed, waiting_days, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (id, planting_id, type, date, detail, quantity, unit, cost, owed, supply_id, supply_cost, waiting_days, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          planting_id = excluded.planting_id, type = excluded.type, date = excluded.date,
          detail = excluded.detail, quantity = excluded.quantity, unit = excluded.unit,
-         cost = excluded.cost, owed = excluded.owed, waiting_days = excluded.waiting_days,
+         cost = excluded.cost, owed = excluded.owed, supply_id = excluded.supply_id,
+         supply_cost = excluded.supply_cost, waiting_days = excluded.waiting_days,
          notes = excluded.notes, updated_at = excluded.updated_at`,
       [
         activity.id,
@@ -426,6 +440,8 @@ export async function saveActivity(
         activity.unit,
         activity.cost,
         activity.owed,
+        activity.supply_id,
+        activity.supply_cost,
         activity.waiting_days,
         activity.notes,
         t,
@@ -445,8 +461,19 @@ export async function saveActivity(
       )
     }
     if (task) await markDone(db, task, activity.date, t)
+  }
+  await db.withTransactionAsync(async () => {
+    await changeStock(db, [await supplyOf(db, activity.id), activity.supply_id], t, write)
   })
 }
+
+const supplyOf = async (db: SQLiteDatabase, activityId: string): Promise<string | null> =>
+  (
+    await db.getFirstAsync<{ supply_id: string | null }>(
+      'SELECT supply_id FROM activities WHERE id = ?',
+      activityId
+    )
+  )?.supply_id ?? null
 
 export async function deleteActivity(db: SQLiteDatabase, id: string): Promise<void> {
   const t = now()
@@ -460,6 +487,8 @@ export async function deleteActivity(db: SQLiteDatabase, id: string): Promise<vo
       t,
       id,
     ])
+    const supply = await supplyOf(db, id)
+    if (supply) await recost(db, supply, t)
   })
 }
 
@@ -483,7 +512,8 @@ export async function harvestWait(
 
 /**
  * Expenses by year and type, and sales by year (`type` is `null`). `farm` is 1 for what belongs to the
- * whole farm and not to a planting.
+ * whole farm and not to a planting. What is bought for the store is not here until it is used (then it
+ * is in the cost of the activity) or lost (type `lost`).
  */
 export type Transaction = { year: string, type: string | null, value: number, farm: 0 | 1 }
 
@@ -494,6 +524,9 @@ export async function listTransactions(db: SQLiteDatabase): Promise<Transaction[
      UNION ALL
      SELECT substr(date, 1, 4), type, SUM(cost), 1 FROM expenses
        WHERE deleted_at IS NULL GROUP BY 1, 2
+     UNION ALL
+     SELECT substr(date, 1, 4), 'lost', SUM(cost), 1 FROM stock_entries
+       WHERE kind = 'loss' AND cost > 0 AND deleted_at IS NULL GROUP BY 1
      UNION ALL
      SELECT substr(date, 1, 4), NULL, SUM(value), 0 FROM sales WHERE deleted_at IS NULL GROUP BY 1`
   )
@@ -550,7 +583,12 @@ export async function deleteExpense(db: SQLiteDatabase, id: string): Promise<voi
   await db.runAsync('UPDATE expenses SET deleted_at = ?, updated_at = ? WHERE id = ?', [t, t, id])
 }
 
-const DEBT_TABLES = { sale: 'sales', activity: 'activities', expense: 'expenses' } as const
+const DEBT_TABLES = {
+  sale: 'sales',
+  activity: 'activities',
+  expense: 'expenses',
+  purchase: 'stock_entries',
+} as const
 
 /** Money that has not changed hands yet. A sale is owed to the person. The rest, the person owes. */
 export type Debt = {
@@ -558,7 +596,7 @@ export type Debt = {
   id: string
   date: string
   owed: number
-  /** Activity or expense type. `null` for a sale. */
+  /** Type of the activity, the expense or the supply. `null` for a sale. */
   type: string | null
   /** The buyer, or what was bought. */
   detail: string | null
@@ -584,6 +622,11 @@ export async function listDebts(db: SQLiteDatabase): Promise<Debt[]> {
        UNION ALL
        SELECT 'expense', id, date, owed, type, detail, NULL, NULL
        FROM expenses WHERE owed > 0 AND deleted_at IS NULL
+       UNION ALL
+       SELECT 'purchase', entry.id, entry.date, entry.owed, supply.type,
+         supply.name || COALESCE(', ' || entry.detail, ''), NULL, NULL
+       FROM stock_entries entry JOIN supplies supply ON supply.id = entry.supply_id
+       WHERE entry.kind = 'purchase' AND entry.owed > 0 AND entry.deleted_at IS NULL
      ) ORDER BY date, id`
   )
 }
@@ -847,6 +890,249 @@ export async function saveExpectedHarvest(
       now(),
       plantingId,
     ]
+  )
+}
+
+/* Store */
+
+export type Supply = {
+  id: string
+  name: string
+  /** The activity type it is used in. See `SUPPLY_TYPES`. */
+  type: string
+  unit: string
+}
+export type SupplySummary = Supply & {
+  /** How much is left. */
+  stock: number
+  /** What was paid for what is left. */
+  value: number
+}
+
+export type StockEntry = {
+  id: string
+  supply_id: string
+  kind: 'purchase' | 'loss'
+  date: string
+  quantity: number
+  /** What was paid. For a loss, `saveStockEntry` works it out. */
+  cost: number
+  /** The part of a purchase that has not been paid yet, or `null`. */
+  owed: number | null
+  /** Where it was bought, or why it was lost. */
+  detail: string | null
+}
+
+const SELECT_SUPPLY = `
+  SELECT * FROM (
+    SELECT supply.*,
+      ROUND(
+        COALESCE((SELECT SUM(CASE kind WHEN 'purchase' THEN quantity ELSE -quantity END)
+          FROM stock_entries WHERE supply_id = supply.id AND deleted_at IS NULL), 0)
+        - COALESCE((SELECT SUM(quantity) FROM activities
+          WHERE supply_id = supply.id AND deleted_at IS NULL), 0), 6) AS stock,
+      COALESCE((SELECT SUM(CASE kind WHEN 'purchase' THEN cost ELSE -cost END)
+        FROM stock_entries WHERE supply_id = supply.id AND deleted_at IS NULL), 0)
+      - COALESCE((SELECT SUM(supply_cost) FROM activities
+        WHERE supply_id = supply.id AND deleted_at IS NULL), 0) AS value
+    FROM supplies supply WHERE supply.deleted_at IS NULL
+  )`
+
+/** What is left first, then what ran out. */
+export async function listSupplies(db: SQLiteDatabase): Promise<SupplySummary[]> {
+  return db.getAllAsync<SupplySummary>(
+    `${SELECT_SUPPLY} ORDER BY stock <= 0, name COLLATE NOCASE, created_at`
+  )
+}
+
+export async function getSupply(db: SQLiteDatabase, id: string): Promise<SupplySummary | null> {
+  return db.getFirstAsync<SupplySummary>(`${SELECT_SUPPLY} WHERE id = ?`, id)
+}
+
+/** Works out again what each use of a supply cost. Runs inside a transaction. */
+async function recost(db: SQLiteDatabase, supplyId: string, t: string): Promise<void> {
+  const purchases = await db.getAllAsync<{ quantity: number, cost: number }>(
+    `SELECT quantity, cost FROM stock_entries
+     WHERE supply_id = ? AND kind = 'purchase' AND deleted_at IS NULL
+     ORDER BY date, created_at, id`,
+    supplyId
+  )
+  const uses = await db.getAllAsync<{
+    kind: 'activity' | 'loss'
+    id: string
+    quantity: number
+    cost: number | null
+  }>(
+    `SELECT 'activity' AS kind, id, quantity, supply_cost AS cost, date, created_at FROM activities
+       WHERE supply_id = ? AND deleted_at IS NULL
+     UNION ALL
+     SELECT 'loss', id, quantity, cost, date, created_at FROM stock_entries
+       WHERE supply_id = ? AND kind = 'loss' AND deleted_at IS NULL
+     ORDER BY date, created_at, id`,
+    [supplyId, supplyId]
+  )
+  const costs = allocateCosts(
+    purchases,
+    uses.map((use) => use.quantity)
+  )
+  for (const [i, use] of uses.entries()) {
+    if (use.cost === costs[i]) continue
+    if (use.kind === 'activity') {
+      await db.runAsync(
+        `UPDATE activities SET cost = COALESCE(cost, 0) - COALESCE(supply_cost, 0) + ?, supply_cost = ?,
+           updated_at = ? WHERE id = ?`,
+        [costs[i], costs[i], t, use.id]
+      )
+    } else {
+      await db.runAsync('UPDATE stock_entries SET cost = ?, updated_at = ? WHERE id = ?', [
+        costs[i],
+        t,
+        use.id,
+      ])
+    }
+  }
+}
+
+export async function recostSupplies(db: SQLiteDatabase): Promise<void> {
+  const t = now()
+  for (const { id } of await listSupplies(db)) await recost(db, id, t)
+}
+
+/**
+ * Runs a write that may move the stock of those supplies and updates their costs. Throws, so that the
+ * transaction is undone, if more would be used than was bought. Runs inside a transaction.
+ */
+async function changeStock(
+  db: SQLiteDatabase,
+  supplies: (string | null)[],
+  t: string,
+  write: () => Promise<void>
+): Promise<void> {
+  const ids = [...new Set(supplies)].filter((id) => id !== null)
+  const before = new Map<string, number>()
+  for (const id of ids) before.set(id, (await getSupply(db, id))?.stock ?? 0)
+  await write()
+  for (const id of ids) {
+    await recost(db, id, t)
+    const supply = await getSupply(db, id)
+    // If it was already short, for example after joining two backups, improving it is allowed.
+    if (supply && supply.stock < -NOTHING && supply.stock < (before.get(id) ?? 0)) {
+      throw new Error(
+        `En la bodega faltarían ${formatNumber(-supply.stock)} ${supply.unit} de ${supply.name}.`
+      )
+    }
+  }
+}
+
+export async function saveSupply(db: SQLiteDatabase, supply: Supply): Promise<void> {
+  const t = now()
+  await db.runAsync(
+    `INSERT INTO supplies (id, name, type, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name, type = excluded.type, unit = excluded.unit,
+       updated_at = excluded.updated_at`,
+    [supply.id, supply.name, supply.type, supply.unit, t, t]
+  )
+}
+
+/** What was already used keeps its cost in each planting. What was left is gone. */
+export async function deleteSupply(db: SQLiteDatabase, id: string): Promise<void> {
+  const t = now()
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      'UPDATE activities SET supply_id = NULL, supply_cost = NULL, updated_at = ? WHERE supply_id = ?',
+      [t, id]
+    )
+    await db.runAsync(
+      `UPDATE stock_entries SET deleted_at = ?, updated_at = ?
+       WHERE supply_id = ? AND deleted_at IS NULL`,
+      [t, t, id]
+    )
+    await db.runAsync('UPDATE supplies SET deleted_at = ?, updated_at = ? WHERE id = ?', [t, t, id])
+  })
+}
+
+export async function getStockEntry(db: SQLiteDatabase, id: string): Promise<StockEntry | null> {
+  return db.getFirstAsync<StockEntry>(
+    'SELECT * FROM stock_entries WHERE id = ? AND deleted_at IS NULL',
+    id
+  )
+}
+
+/** Saves a purchase or a loss, and with it the supply when it is new. */
+export async function saveStockEntry(
+  db: SQLiteDatabase,
+  entry: StockEntry,
+  newSupply?: Supply
+): Promise<void> {
+  const t = now()
+  await db.withTransactionAsync(async () => {
+    if (newSupply) await saveSupply(db, newSupply)
+    await changeStock(db, [entry.supply_id], t, async () => {
+      await db.runAsync(
+        `INSERT INTO stock_entries
+           (id, supply_id, kind, date, quantity, cost, owed, detail, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           date = excluded.date, quantity = excluded.quantity, cost = excluded.cost,
+           owed = excluded.owed, detail = excluded.detail, updated_at = excluded.updated_at`,
+        [
+          entry.id,
+          entry.supply_id,
+          entry.kind,
+          entry.date,
+          entry.quantity,
+          entry.cost,
+          entry.owed,
+          entry.detail,
+          t,
+          t,
+        ]
+      )
+    })
+  })
+}
+
+export async function deleteStockEntry(
+  db: SQLiteDatabase,
+  { id, supply_id }: Pick<StockEntry, 'id' | 'supply_id'>
+): Promise<void> {
+  const t = now()
+  await db.withTransactionAsync(() =>
+    changeStock(db, [supply_id], t, async () => {
+      await db.runAsync('UPDATE stock_entries SET deleted_at = ?, updated_at = ? WHERE id = ?', [
+        t,
+        t,
+        id,
+      ])
+    })
+  )
+}
+
+export type Movement = {
+  kind: StockEntry['kind'] | 'use'
+  id: string
+  date: string
+  quantity: number
+  cost: number
+  detail: string | null
+  crop: string | null
+  plot_name: string | null
+}
+
+/** Everything that came in and out of a supply, newest first. */
+export async function listMovements(db: SQLiteDatabase, supplyId: string): Promise<Movement[]> {
+  return db.getAllAsync<Movement>(
+    `SELECT kind, id, date, quantity, cost, detail, NULL AS crop, NULL AS plot_name, created_at
+       FROM stock_entries WHERE supply_id = ? AND deleted_at IS NULL
+     UNION ALL
+     SELECT 'use', activity.id, activity.date, activity.quantity, activity.supply_cost, NULL,
+       planting.crop, plot.name, activity.created_at
+     FROM activities activity JOIN plantings planting ON planting.id = activity.planting_id
+       JOIN plots plot ON plot.id = planting.plot_id
+     WHERE activity.supply_id = ? AND activity.deleted_at IS NULL
+     ORDER BY date DESC, created_at DESC`,
+    [supplyId, supplyId]
   )
 }
 

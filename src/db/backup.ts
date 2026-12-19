@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite'
 
+import { recostSupplies } from './repository.ts'
 import { migrate, MIGRATIONS } from './schema.ts'
 
 /**
@@ -10,6 +11,7 @@ import { migrate, MIGRATIONS } from './schema.ts'
 const TABLES = {
   plots: 'lotes',
   plantings: 'siembras',
+  supplies: 'supplies',
   activities: 'actividades',
   photos: 'fotos',
   tasks: 'tareas',
@@ -17,6 +19,7 @@ const TABLES = {
   rain_readings: 'lluvias',
   budget_items: 'budget_items',
   expenses: 'expenses',
+  stock_entries: 'stock_entries',
 } as const
 type Table = keyof typeof TABLES
 
@@ -145,5 +148,7 @@ export async function mergeBackup(
              WHERE excluded.updated_at > ${table}.updated_at`
       )
     }
+    // Purchases from one side may change what was used on the other.
+    await recostSupplies(db)
   })
 }

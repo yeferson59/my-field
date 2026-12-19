@@ -42,7 +42,7 @@ const activity = {
   quantity: 2,
   unit: 'bultos',
   cost: 180000,
-  waiting_days: null, owed: null,
+  waiting_days: null, supply_id: null, supply_cost: null, owed: null,
   notes: null,
 }
 

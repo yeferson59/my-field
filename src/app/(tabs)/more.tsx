@@ -92,6 +92,10 @@ export default function MoreScreen() {
 
   return (
     <TabScreen title="Más">
+      <Section title="Bodega">
+        <AppText>El abono, la semilla y lo demás que compraste y todavía no has usado.</AppText>
+        <Button type="secondary" title="Ver bodega" onPress={() => router.push('/store')} />
+      </Section>
       <Section title="Cuentas">
         <AppText>Cuánto has gastado y vendido, y qué siembra te rindió más.</AppText>
         <Button type="secondary" title="Ver cuentas" onPress={() => router.push('/accounts')} />
