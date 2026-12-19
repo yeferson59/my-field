@@ -653,17 +653,48 @@ export async function settleDebt(
 
 export type Harvested = { planting_id: string, unit: string | null, quantity: number }
 
-/** Kilos, sacks, etc. harvested per planting, added up by unit. */
+/** Kilos, sacks, etc. harvested per planting, added up by unit. A `null` filter takes everything. */
 export async function listHarvested(
   db: SQLiteDatabase,
-  plantingId: string | null = null
+  plantingId: string | null = null,
+  year: string | null = null
 ): Promise<Harvested[]> {
   return db.getAllAsync<Harvested>(
     `SELECT planting_id, unit, SUM(quantity) AS quantity FROM activities
      WHERE type = 'harvest' AND quantity > 0 AND deleted_at IS NULL
-       AND (? IS NULL OR planting_id = ?)
+       AND (? IS NULL OR planting_id = ?) AND (? IS NULL OR substr(date, 1, 4) = ?)
      GROUP BY planting_id, unit ORDER BY unit`,
-    [plantingId, plantingId]
+    [plantingId, plantingId, year, year]
+  )
+}
+
+export type PlantingResult = Pick<
+  Planting,
+  'id' | 'crop' | 'variety' | 'planted_on' | 'ended_on' | 'planned'
+> & { plot_name: string, sold: number, spent: number }
+
+/**
+ * What each planting sold and spent in a year, or in all of them with `null`. Leaves out the ones
+ * without sales, costs or harvests in that time.
+ */
+export async function listPlantingResults(
+  db: SQLiteDatabase,
+  year: string | null
+): Promise<PlantingResult[]> {
+  return db.getAllAsync<PlantingResult>(
+    `SELECT id, crop, variety, planted_on, ended_on, planned, plot_name, sold, spent FROM (
+       SELECT planting.*, plot.name AS plot_name,
+         COALESCE((SELECT SUM(value) FROM sales WHERE planting_id = planting.id
+           AND deleted_at IS NULL AND (?1 IS NULL OR substr(date, 1, 4) = ?1)), 0) AS sold,
+         COALESCE((SELECT SUM(cost) FROM activities WHERE planting_id = planting.id
+           AND deleted_at IS NULL AND (?1 IS NULL OR substr(date, 1, 4) = ?1)), 0) AS spent,
+         EXISTS (SELECT 1 FROM activities WHERE planting_id = planting.id AND type = 'harvest'
+           AND deleted_at IS NULL AND (?1 IS NULL OR substr(date, 1, 4) = ?1)) AS harvested
+       FROM plantings planting JOIN plots plot ON plot.id = planting.plot_id
+       WHERE planting.deleted_at IS NULL
+     ) WHERE sold > 0 OR spent > 0 OR harvested
+     ORDER BY planted_on, plot_name COLLATE NOCASE, id`,
+    [year]
   )
 }
 

@@ -93,6 +93,11 @@ export default function AccountsScreen() {
                   />
                 </View>
               </View>
+              <Button
+                type="secondary"
+                title="Compartir en PDF"
+                onPress={() => router.push({ pathname: '/report', params: { year } })}
+              />
             </Section>
             {expenses.length > 0 ? (
               <Section title="En qué gastaste">

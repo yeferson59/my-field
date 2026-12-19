@@ -102,6 +102,9 @@ Todo viene dentro de la app: no descarga nada ni envía la ubicación a ninguna 
 - **A qué precio se carga** (`src/lib/stock.ts`): sale primero lo que se compró primero, a lo que costó.
   Corregir una compra vuelve a calcular lo que ya se usó de ella (`recost` en `src/db/repository.ts`).
   No deja usar más de lo que hay.
+- **Compartir en PDF** (`src/app/report.tsx`, `src/lib/report.ts`): las cuentas de un año, o de todos, en
+  tamaño carta. `expo-print` lo crea en el teléfono, sin internet. Cada tabla cuadra con el total, y
+  dice que las cuentas las anotó quien maneja la finca y no están certificadas.
 
 ## Diseño
 
