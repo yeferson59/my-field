@@ -65,6 +65,22 @@ Todo viene dentro de la app: no descarga nada ni envía la ubicación a ninguna 
   señal y envía la ubicación redondeada a unos 10 km. Su temperatura no se muestra porque en varias
   ciudades de Colombia salía por encima de lo normal.
 
+## Antes de sembrar
+
+- **Planear una siembra** (`planned` en `plantings`): es una siembra que todavía no está en la tierra.
+  Lleva su presupuesto, sus gastos reales y sus recordatorios. Con “Ya lo sembré” pasa a ser una siembra
+  normal, sin perder nada: lo gastado antes de sembrar queda en sus cuentas.
+- **Presupuesto** (`src/lib/budget.ts`, tabla `budget_items`): suma los gastos planeados y los compara con
+  la venta esperada. Dice la ganancia, a cuánto hay que vender para no perder y cuánto hay que cosechar.
+  Si ya se gastó de más en algo, o en algo que no estaba planeado, lo descuenta de la ganancia.
+- **Empezar con lo de la última vez** (`previousCosts`): copia al presupuesto lo gastado en la última
+  siembra de ese cultivo que ya dio cosecha o terminó. Si los lotes tienen distinto tamaño y área
+  conocida, lo ajusta en proporción y lo dice.
+- **Comparar planes** (`src/app/compare.tsx`): la ganancia esperada en total, por cada $ 1.000 gastados,
+  por mes hasta la cosecha o por hectárea. Si falta un dato lo dice y no lo supone.
+- **De dónde salen los números:** los escribe la persona. La app solo recuerda lo que rindió ese cultivo
+  en sus lotes y el último precio que le pagaron. No trae precios de mercado, porque cambian a diario.
+
 ## Fumigación y cuentas
 
 - **Días de espera para cosechar:** al anotar una fumigación se escribe el período de carencia de la
@@ -72,7 +88,12 @@ Todo viene dentro de la app: no descarga nada ni envía la ubicación a ninguna 
   Los días siempre los pone la persona: cambian con el producto y el cultivo, y la app no los adivina.
 - **Cuentas** (`src/lib/accounts.ts`): lo gastado y vendido por año, y las cosechas de cada cultivo por
   hectárea. Ese rendimiento no se calcula si dos siembras compartieron el lote, porque el área es la de
-  todo el lote.
+  todo el lote. Lo gastado en una siembra planeada también cuenta.
+- **Gastos de la finca** (`src/app/expense.tsx`, tabla `expenses`): herramientas, cercas y lo que sirve a
+  todos los lotes. Bajan la ganancia total, pero no se reparten entre los cultivos: cualquier reparto
+  sería inventado y haría ver peor una siembra que otra.
+- **Fiado** (`src/app/debts.tsx`, columna `owed`): lo que falta por pagar de una venta o un gasto. Las
+  cuentas suman el valor completo desde el primer día. Al quedar pago solo se borra la deuda.
 
 ## Diseño
 

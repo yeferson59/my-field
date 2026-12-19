@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react'
 
 import { DateField } from '@/components/date-field'
 import { ActivityIcon } from '@/components/icon'
+import { OwedField } from '@/components/owed-field'
 import { PhotosField, type FormPhoto } from '@/components/photos-field'
 import { AppText, Button, Field, Label, Options, Sheet, TileGrid } from '@/components/ui'
 import {
@@ -21,6 +22,7 @@ import {
 } from '@/db/repository'
 import { useForm } from '@/hooks/use-form'
 import { useQuery } from '@/hooks/use-query'
+import { parseOwed } from '@/lib/accounts'
 import { ACTIVITY_TYPES, activityTypeFor } from '@/lib/catalog'
 import { askConfirmation, showAlert } from '@/lib/dialogs'
 import {
@@ -112,6 +114,7 @@ function Form({
     quantity: activity?.quantity != null ? String(activity.quantity).replace('.', ',') : '',
     unit: activity?.unit ?? null,
     cost: activity?.cost != null ? formatNumber(activity.cost) : '',
+    owed: activity?.owed != null ? formatNumber(activity.owed) : '',
     wait: activity?.waiting_days != null ? String(activity.waiting_days) : '',
     notes: activity?.notes ?? task?.title ?? '',
     photos: savedPhotos.map((photo): FormPhoto => ({
@@ -123,12 +126,15 @@ function Form({
     })),
   })
 
-  const type = v.type ? activityTypeFor(v.type) : null
+  const isPlan = plantings.some((planting) => planting.id === v.plantingId && planting.planned)
+  // Nothing can be harvested before it is planted.
+  const typeId = isPlan && v.type === 'harvest' ? null : v.type
+  const type = typeId ? activityTypeFor(typeId) : null
   const units: readonly string[] = type?.units ?? []
   // When the type changes, a unit that no longer applies goes back to the first one.
   const unit = v.unit && units.includes(v.unit) ? v.unit : (units[0] ?? null)
   const cost = parseMoney(v.cost)
-  const isSpraying = v.type === 'spraying'
+  const isSpraying = typeId === 'spraying'
   const wait = /^\d{1,3}$/.test(v.wait.trim()) ? Number(v.wait) : null
 
   const save = () =>
@@ -137,7 +143,7 @@ function Form({
         showAlert('Falta la siembra', 'Elige en qué siembra trabajaste.')
         return false
       }
-      if (!v.type || !type) {
+      if (!typeId || !type) {
         showAlert('Falta el tipo', 'Elige qué hiciste.')
         return false
       }
@@ -150,11 +156,17 @@ function Form({
         showAlert('Revisa el costo', 'Escribe solo el valor, por ejemplo 120.000.')
         return false
       }
+      // Without a cost the field is hidden, so nothing can be owed.
+      const { owed, error } = cost ? parseOwed(v.owed, cost) : { owed: null, error: null }
+      if (error) {
+        showAlert('Revisa lo que debes', error)
+        return false
+      }
       if (isSpraying && v.wait.trim() && wait === null) {
         showAlert('Revisa los días de espera', 'Escribe solo el número, por ejemplo 14.')
         return false
       }
-      if (v.type === 'harvest') {
+      if (typeId === 'harvest') {
         const pendingWait = await harvestWait(db, v.plantingId, v.date)
         const detail =
           pendingWait && `${waitReason(pendingWait, toISODate(new Date()))} ¿Guardar la cosecha?`
@@ -172,12 +184,13 @@ function Form({
         {
           id,
           planting_id: v.plantingId,
-          type: v.type,
+          type: typeId,
           date: v.date,
           detail: (type.detail && v.detail.trim()) || null,
           quantity,
           unit: quantity === null ? null : unit,
           cost,
+          owed,
           waiting_days: isSpraying ? wait : null,
           notes: v.notes.trim() || null,
         },
@@ -199,7 +212,7 @@ function Form({
           <Options
             options={plantings.map((planting) => ({
               id: planting.id,
-              name: `${planting.crop} en ${planting.plot_name}`,
+              name: `${planting.crop} en ${planting.plot_name}${planting.planned ? ' (por sembrar)' : ''}`,
             }))}
             value={v.plantingId}
             onChange={(next) => update({ plantingId: next })}
@@ -212,8 +225,8 @@ function Form({
       )}
       <Label text="¿Qué hiciste?">
         <TileGrid
-          options={TYPE_OPTIONS}
-          value={v.type}
+          options={isPlan ? TYPE_OPTIONS.filter((o) => o.id !== 'harvest') : TYPE_OPTIONS}
+          value={typeId}
           onChange={(next) => update({ type: next })}
         />
       </Label>
@@ -261,6 +274,15 @@ function Form({
         help={cost !== null ? `Se guardará como ${formatMoney(cost)}` : undefined}
         onChangeText={(next) => update({ cost: next })}
       />
+      {cost ? (
+        <OwedField
+          label="Cuánto quedaste debiendo (opcional)"
+          paid="Ya pagaste"
+          value={v.owed}
+          total={cost}
+          onChange={(owed) => update({ owed })}
+        />
+      ) : null}
       <PhotosField photos={v.photos} onChange={(photos) => update({ photos })} />
       <Field
         label="Notas (opcional)"

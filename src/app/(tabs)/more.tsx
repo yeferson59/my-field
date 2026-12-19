@@ -95,6 +95,16 @@ export default function MoreScreen() {
       <Section title="Cuentas">
         <AppText>Cuánto has gastado y vendido, y qué siembra te rindió más.</AppText>
         <Button type="secondary" title="Ver cuentas" onPress={() => router.push('/accounts')} />
+        <Button
+          type="secondary"
+          title="Por cobrar y por pagar"
+          onPress={() => router.push('/debts')}
+        />
+        <Button
+          type="secondary"
+          title="Anotar gasto de la finca"
+          onPress={() => router.push('/expense')}
+        />
       </Section>
       <Section title="Copia de seguridad">
         <AppText>

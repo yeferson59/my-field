@@ -3,6 +3,7 @@ import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite'
 import { useCallback } from 'react'
 import { View } from 'react-native'
 
+import { Budget } from '@/components/budget'
 import { PlantingCover } from '@/components/parcel'
 import { Journal, TaskRow } from '@/components/rows'
 import { AppText, Button, Ledger, LedgerRow, Row, Section, Sheet } from '@/components/ui'
@@ -11,24 +12,24 @@ import {
   getPlanting,
   harvestWait,
   listActivities,
+  listBudget,
   listHarvested,
   listSales,
   listTasks,
   setPlantingEnd,
 } from '@/db/repository'
 import { useQuery } from '@/hooks/use-query'
+import { estimate, formatQuantity } from '@/lib/budget'
 import { askConfirmation, showAlert } from '@/lib/dialogs'
 import {
   addDays,
   daysBetween,
   formatMoney,
-  formatNumber,
-  NBSP,
   plainDate,
   shortDate,
   toISODate,
 } from '@/lib/format'
-import { waitNotice, waitReason } from '@/lib/planting'
+import { planDate, waitNotice, waitReason } from '@/lib/planting'
 import { useTheme } from '@/lib/theme'
 
 export default function PlantingScreen() {
@@ -41,6 +42,7 @@ export default function PlantingScreen() {
       planting: await getPlanting(base, id),
       activities: await listActivities(base, { plantingId: id }),
       tasks: await listTasks(base, { plantingId: id }),
+      items: await listBudget(base, id),
       sales: await listSales(base, id),
       harvested: await listHarvested(base, id),
       wait: await harvestWait(base, id, toISODate(new Date())),
@@ -50,9 +52,7 @@ export default function PlantingScreen() {
   const { data, reload } = useQuery(load)
 
   if (!data) return <Sheet>{null}</Sheet>
-  const { planting, activities, tasks, sales, harvested, wait } = data
-  const formatQuantity = (quantity: number, unit: string | null) =>
-    [formatNumber(quantity), unit].filter(Boolean).join(NBSP)
+  const { planting, activities, tasks, items, sales, harvested, wait } = data
   if (!planting) {
     return (
       <Sheet>
@@ -82,8 +82,13 @@ export default function PlantingScreen() {
   }
 
   const remove = async () => {
-    const detail = 'También se borrarán sus actividades, fotos, ventas y recordatorios.'
-    if (!(await askConfirmation('¿Eliminar esta siembra?', detail, 'Eliminar'))) return
+    const [title, detail] = planting.planned
+      ? ['¿Eliminar este plan?', 'También se borrarán su presupuesto, gastos y recordatorios.']
+      : [
+          '¿Eliminar esta siembra?',
+          'También se borrarán sus actividades, fotos, ventas, presupuesto y recordatorios.',
+        ]
+    if (!(await askConfirmation(title, detail, 'Eliminar'))) return
     await attempt(async () => {
       await deletePlanting(db, planting.id)
       router.back()
@@ -92,14 +97,97 @@ export default function PlantingScreen() {
 
   const color = theme.parcel(planting.crop)
   const today = toISODate(new Date())
-  const hasAccounts = sales.length > 0 || planting.total_cost > 0 || harvested.length > 0
+  const { planned, income } = estimate(planting)
+  const hasAccounts =
+    sales.length > 0 || planting.total_cost > 0 || harvested.length > 0 || planned > 0
   const balance = planting.total_sales - planting.total_cost
   const firstHarvest = activities
     .filter((activity) => activity.type === 'harvest')
     .reduce<string | null>((f, activity) => (!f || activity.date < f ? activity.date : f), null)
+  const header = (
+    <Stack.Screen options={{ headerTitle: '', headerStyle: { backgroundColor: color } }} />
+  )
+  const todo =
+    tasks.length > 0 ? (
+      <Section title="Por hacer">
+        <View>
+          {tasks.map((task, i) => (
+            <TaskRow key={task.id} task={task} first={i === 0} />
+          ))}
+        </View>
+      </Section>
+    ) : null
+
+  if (planting.planned) {
+    return (
+      <>
+        {header}
+        <Sheet color={color} cover={<PlantingCover planting={planting} tasks={tasks} />}>
+          <View style={{ gap: 12 }}>
+            <AppText v="strong">{planDate(planting, today)}</AppText>
+            <Button
+              type={items.length > 0 ? 'primary' : 'secondary'}
+              title="Ya lo sembré"
+              onPress={() =>
+                router.push({
+                  pathname: '/planting-form',
+                  params: { id: planting.id, plant: '1' },
+                })
+              }
+            />
+            <Row>
+              <Button
+                flex={1}
+                type="secondary"
+                title="Anotar gasto"
+                onPress={() =>
+                  router.push({ pathname: '/activity', params: { plantingId: planting.id } })
+                }
+              />
+              <Button
+                flex={1}
+                type="secondary"
+                title="Recordatorio"
+                onPress={() =>
+                  router.push({ pathname: '/task', params: { plantingId: planting.id } })
+                }
+              />
+            </Row>
+          </View>
+          {todo}
+          <Budget planting={planting} items={items} activities={activities} onChange={reload} />
+          {activities.length > 0 ? (
+            <Section title="Lo que ya hiciste">
+              <Journal activities={activities} />
+            </Section>
+          ) : null}
+          <Section title="Datos del plan">
+            {planting.days_to_harvest ? (
+              <AppText>
+                Si siembras ese día, cosecharías desde el{' '}
+                {plainDate(addDays(planting.planted_on, planting.days_to_harvest))}.
+              </AppText>
+            ) : null}
+            {planting.notes ? <AppText>{planting.notes}</AppText> : null}
+            <Button
+              type="secondary"
+              title="Editar plan"
+              onPress={() =>
+                router.push({ pathname: '/planting-form', params: { id: planting.id } })
+              }
+            />
+            <Button type="danger" title="Eliminar plan" onPress={() => void remove()} />
+          </Section>
+        </Sheet>
+      </>
+    )
+  }
+
+  const openBudget = () =>
+    router.push({ pathname: '/budget', params: { plantingId: planting.id } })
   return (
     <>
-      <Stack.Screen options={{ headerTitle: '', headerStyle: { backgroundColor: color } }} />
+      {header}
       <Sheet color={color} cover={<PlantingCover planting={planting} tasks={tasks} />}>
         {wait && !planting.ended_on ? (
           <View style={{ gap: 4 }}>
@@ -139,15 +227,7 @@ export default function PlantingScreen() {
             )}
           </Row>
         </View>
-        {tasks.length > 0 ? (
-          <Section title="Por hacer">
-            <View>
-              {tasks.map((task, i) => (
-                <TaskRow key={task.id} task={task} first={i === 0} />
-              ))}
-            </View>
-          </Section>
-        ) : null}
+        {todo}
         {hasAccounts ? (
           <Section title="Cuentas">
             <View style={{ gap: 6 }}>
@@ -173,6 +253,18 @@ export default function PlantingScreen() {
                 </View>
               ) : null}
             </View>
+            {planned > 0 ? (
+              <>
+                <AppText>
+                  Planeaste gastar {formatMoney(planned)}
+                  {income !== null
+                    ? ` y ${income >= planned ? 'ganar' : 'perder'} ${formatMoney(Math.abs(income - planned))}`
+                    : ''}
+                  .
+                </AppText>
+                <Button type="secondary" title="Ver presupuesto" onPress={openBudget} />
+              </>
+            ) : null}
           </Section>
         ) : null}
         {sales.length > 0 ? (
@@ -194,6 +286,9 @@ export default function PlantingScreen() {
                         .join(' a ')}
                     </AppText>
                   ) : null}
+                  {sale.owed ? (
+                    <AppText v="muted">Te deben {formatMoney(sale.owed)}</AppText>
+                  ) : null}
                 </LedgerRow>
               ))}
             </View>
@@ -213,6 +308,9 @@ export default function PlantingScreen() {
                 : ''}
           </AppText>
           {planting.notes ? <AppText>{planting.notes}</AppText> : null}
+          {planned === 0 && !planting.ended_on ? (
+            <Button type="secondary" title="Hacer presupuesto" onPress={openBudget} />
+          ) : null}
           <Button
             type="secondary"
             title="Editar siembra"

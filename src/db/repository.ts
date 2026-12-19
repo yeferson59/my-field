@@ -30,11 +30,23 @@ export type Planting = {
   /** `null` while the planting is active. */
   ended_on: string | null
   days_to_harvest: number | null
+  /** 1 while it is only a plan. Then `planted_on` is the day the person has in mind. */
+  planned: 0 | 1
   notes: string | null
 }
-export type PlantingSummary = Planting & {
+export type ExpectedHarvest = {
+  expected_quantity: number | null
+  expected_unit: string | null
+  /** For each unit. */
+  expected_price: number | null
+}
+export type PlantingSummary = Planting & ExpectedHarvest & {
   plot_name: string
   total_cost: number
+  /** Sum of the budget. */
+  planned_cost: number
+  /** The budget plus what was already spent beyond it, type by type. */
+  projected_cost: number
   total_sales: number
   activity_count: number
   last_date: string | null
@@ -54,6 +66,8 @@ export type Activity = {
   quantity: number | null
   unit: string | null
   cost: number | null
+  /** The part of `cost` that has not been paid yet, or `null`. */
+  owed: number | null
   /** Days to wait before harvesting, after spraying. */
   waiting_days: number | null
   notes: string | null
@@ -86,6 +100,8 @@ export type Sale = {
   quantity: number | null
   unit: string | null
   value: number
+  /** The part of `value` the buyer has not paid yet, or `null`. */
+  owed: number | null
   buyer: string | null
   notes: string | null
 }
@@ -101,7 +117,8 @@ export async function listPlots(db: SQLiteDatabase): Promise<PlotSummary[]> {
   return db.getAllAsync<PlotSummary>(
     `SELECT plot.*, (
        SELECT COUNT(*) FROM plantings planting
-       WHERE planting.plot_id = plot.id AND planting.deleted_at IS NULL AND planting.ended_on IS NULL
+       WHERE planting.plot_id = plot.id AND planting.deleted_at IS NULL
+         AND planting.ended_on IS NULL AND planting.planned = 0
      ) AS active_plantings
      FROM plots plot WHERE plot.deleted_at IS NULL
      ORDER BY plot.name COLLATE NOCASE`
@@ -212,6 +229,16 @@ const SELECT_PLANTING = `
   SELECT planting.*, plot.name AS plot_name,
     (SELECT COALESCE(SUM(activity.cost), 0) FROM activities activity
       WHERE activity.planting_id = planting.id AND activity.deleted_at IS NULL) AS total_cost,
+    (SELECT COALESCE(SUM(item.price * COALESCE(item.quantity, 1)), 0) FROM budget_items item
+      WHERE item.planting_id = planting.id AND item.deleted_at IS NULL) AS planned_cost,
+    (SELECT COALESCE(SUM(MAX(planned, spent)), 0) FROM (
+      SELECT SUM(planned) AS planned, SUM(spent) AS spent FROM (
+        SELECT type, price * COALESCE(quantity, 1) AS planned, 0 AS spent FROM budget_items
+          WHERE planting_id = planting.id AND deleted_at IS NULL
+        UNION ALL
+        SELECT type, 0, cost FROM activities
+          WHERE planting_id = planting.id AND cost > 0 AND deleted_at IS NULL
+      ) GROUP BY type)) AS projected_cost,
     (SELECT COALESCE(SUM(sale.value), 0) FROM sales sale
       WHERE sale.planting_id = planting.id AND sale.deleted_at IS NULL) AS total_sales,
     (SELECT COUNT(*) FROM activities activity
@@ -223,10 +250,11 @@ const SELECT_PLANTING = `
   FROM plantings planting JOIN plots plot ON plot.id = planting.plot_id
   WHERE planting.deleted_at IS NULL`
 
-/** Active ones first, and the newest first within each group. */
+/** Active ones first, then plans and ended ones. Within each group, the newest first. */
 export async function listPlantings(db: SQLiteDatabase): Promise<PlantingSummary[]> {
   return db.getAllAsync<PlantingSummary>(
-    `${SELECT_PLANTING} ORDER BY planting.ended_on IS NOT NULL, planting.planted_on DESC, planting.created_at DESC`
+    `${SELECT_PLANTING} ORDER BY planting.ended_on IS NOT NULL, planting.planned,
+       planting.planted_on DESC, planting.created_at DESC`
   )
 }
 
@@ -247,13 +275,13 @@ export async function savePlanting(
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `INSERT INTO plantings
-         (id, plot_id, crop, variety, planted_on, ended_on, days_to_harvest, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (id, plot_id, crop, variety, planted_on, ended_on, days_to_harvest, planned, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          plot_id = excluded.plot_id, crop = excluded.crop, variety = excluded.variety,
          planted_on = excluded.planted_on, ended_on = excluded.ended_on,
-         days_to_harvest = excluded.days_to_harvest, notes = excluded.notes,
-         updated_at = excluded.updated_at`,
+         days_to_harvest = excluded.days_to_harvest, planned = excluded.planned,
+         notes = excluded.notes, updated_at = excluded.updated_at`,
       [
         planting.id,
         planting.plot_id,
@@ -262,6 +290,7 @@ export async function savePlanting(
         planting.planted_on,
         planting.ended_on,
         planting.days_to_harvest,
+        planting.planned,
         planting.notes,
         t,
         t,
@@ -309,7 +338,7 @@ export async function deletePlanting(db: SQLiteDatabase, id: string): Promise<vo
        WHERE planting_id = ? AND deleted_at IS NULL`,
       [t, t, id]
     )
-    for (const table of ['tasks', 'sales']) {
+    for (const table of ['tasks', 'sales', 'budget_items']) {
       await db.runAsync(
         `UPDATE ${table} SET deleted_at = ?, updated_at = ?
          WHERE planting_id = ? AND deleted_at IS NULL`,
@@ -380,13 +409,13 @@ export async function saveActivity(
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `INSERT INTO activities
-         (id, planting_id, type, date, detail, quantity, unit, cost, waiting_days, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (id, planting_id, type, date, detail, quantity, unit, cost, owed, waiting_days, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          planting_id = excluded.planting_id, type = excluded.type, date = excluded.date,
          detail = excluded.detail, quantity = excluded.quantity, unit = excluded.unit,
-         cost = excluded.cost, waiting_days = excluded.waiting_days, notes = excluded.notes,
-         updated_at = excluded.updated_at`,
+         cost = excluded.cost, owed = excluded.owed, waiting_days = excluded.waiting_days,
+         notes = excluded.notes, updated_at = excluded.updated_at`,
       [
         activity.id,
         activity.planting_id,
@@ -396,6 +425,7 @@ export async function saveActivity(
         activity.quantity,
         activity.unit,
         activity.cost,
+        activity.owed,
         activity.waiting_days,
         activity.notes,
         t,
@@ -451,16 +481,122 @@ export async function harvestWait(
 
 /* Accounts */
 
-/** Expenses by year and activity type, and sales by year (`type` is `null`). */
-export type Transaction = { year: string, type: string | null, value: number }
+/**
+ * Expenses by year and type, and sales by year (`type` is `null`). `farm` is 1 for what belongs to the
+ * whole farm and not to a planting.
+ */
+export type Transaction = { year: string, type: string | null, value: number, farm: 0 | 1 }
 
 export async function listTransactions(db: SQLiteDatabase): Promise<Transaction[]> {
   return db.getAllAsync<Transaction>(
-    `SELECT substr(date, 1, 4) AS year, type, SUM(cost) AS value FROM activities
+    `SELECT substr(date, 1, 4) AS year, type, SUM(cost) AS value, 0 AS farm FROM activities
        WHERE cost > 0 AND deleted_at IS NULL GROUP BY 1, 2
      UNION ALL
-     SELECT substr(date, 1, 4), NULL, SUM(value) FROM sales WHERE deleted_at IS NULL GROUP BY 1`
+     SELECT substr(date, 1, 4), type, SUM(cost), 1 FROM expenses
+       WHERE deleted_at IS NULL GROUP BY 1, 2
+     UNION ALL
+     SELECT substr(date, 1, 4), NULL, SUM(value), 0 FROM sales WHERE deleted_at IS NULL GROUP BY 1`
   )
+}
+
+/** Money spent on the whole farm, not on one planting. */
+export type Expense = {
+  id: string
+  type: string
+  date: string
+  detail: string | null
+  cost: number
+  /** The part of `cost` that has not been paid yet, or `null`. */
+  owed: number | null
+  notes: string | null
+}
+
+/** Newest first. */
+export async function listExpenses(db: SQLiteDatabase): Promise<Expense[]> {
+  return db.getAllAsync<Expense>(
+    'SELECT * FROM expenses WHERE deleted_at IS NULL ORDER BY date DESC, created_at DESC'
+  )
+}
+
+export async function getExpense(db: SQLiteDatabase, id: string): Promise<Expense | null> {
+  return db.getFirstAsync<Expense>('SELECT * FROM expenses WHERE id = ? AND deleted_at IS NULL', id)
+}
+
+export async function saveExpense(db: SQLiteDatabase, expense: Expense): Promise<void> {
+  const t = now()
+  await db.runAsync(
+    `INSERT INTO expenses (id, type, date, detail, cost, owed, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       type = excluded.type, date = excluded.date, detail = excluded.detail,
+       cost = excluded.cost, owed = excluded.owed, notes = excluded.notes,
+       updated_at = excluded.updated_at`,
+    [
+      expense.id,
+      expense.type,
+      expense.date,
+      expense.detail,
+      expense.cost,
+      expense.owed,
+      expense.notes,
+      t,
+      t,
+    ]
+  )
+}
+
+export async function deleteExpense(db: SQLiteDatabase, id: string): Promise<void> {
+  const t = now()
+  await db.runAsync('UPDATE expenses SET deleted_at = ?, updated_at = ? WHERE id = ?', [t, t, id])
+}
+
+const DEBT_TABLES = { sale: 'sales', activity: 'activities', expense: 'expenses' } as const
+
+/** Money that has not changed hands yet. A sale is owed to the person. The rest, the person owes. */
+export type Debt = {
+  kind: keyof typeof DEBT_TABLES
+  id: string
+  date: string
+  owed: number
+  /** Activity or expense type. `null` for a sale. */
+  type: string | null
+  /** The buyer, or what was bought. */
+  detail: string | null
+  crop: string | null
+  plot_name: string | null
+}
+
+/** Oldest first: the one that has waited the longest is the most urgent. */
+export async function listDebts(db: SQLiteDatabase): Promise<Debt[]> {
+  return db.getAllAsync<Debt>(
+    `SELECT * FROM (
+       SELECT 'sale' AS kind, sale.id, sale.date, sale.owed, NULL AS type, sale.buyer AS detail,
+         planting.crop, plot.name AS plot_name
+       FROM sales sale JOIN plantings planting ON planting.id = sale.planting_id
+         JOIN plots plot ON plot.id = planting.plot_id
+       WHERE sale.owed > 0 AND sale.deleted_at IS NULL
+       UNION ALL
+       SELECT 'activity', activity.id, activity.date, activity.owed, activity.type, activity.detail,
+         planting.crop, plot.name
+       FROM activities activity JOIN plantings planting ON planting.id = activity.planting_id
+         JOIN plots plot ON plot.id = planting.plot_id
+       WHERE activity.owed > 0 AND activity.deleted_at IS NULL
+       UNION ALL
+       SELECT 'expense', id, date, owed, type, detail, NULL, NULL
+       FROM expenses WHERE owed > 0 AND deleted_at IS NULL
+     ) ORDER BY date, id`
+  )
+}
+
+/** Marks it as fully paid. What was sold or spent does not change. */
+export async function settleDebt(
+  db: SQLiteDatabase,
+  { kind, id }: Pick<Debt, 'kind' | 'id'>
+): Promise<void> {
+  await db.runAsync(`UPDATE ${DEBT_TABLES[kind]} SET owed = NULL, updated_at = ? WHERE id = ?`, [
+    now(),
+    id,
+  ])
 }
 
 export type Harvested = { planting_id: string, unit: string | null, quantity: number }
@@ -592,12 +728,12 @@ export async function saveSale(db: SQLiteDatabase, sale: Sale): Promise<void> {
   const t = now()
   await db.runAsync(
     `INSERT INTO sales
-       (id, planting_id, date, quantity, unit, value, buyer, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, planting_id, date, quantity, unit, value, owed, buyer, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        date = excluded.date, quantity = excluded.quantity, unit = excluded.unit,
-       value = excluded.value, buyer = excluded.buyer, notes = excluded.notes,
-       updated_at = excluded.updated_at`,
+       value = excluded.value, owed = excluded.owed, buyer = excluded.buyer,
+       notes = excluded.notes, updated_at = excluded.updated_at`,
     [
       sale.id,
       sale.planting_id,
@@ -605,6 +741,7 @@ export async function saveSale(db: SQLiteDatabase, sale: Sale): Promise<void> {
       sale.quantity,
       sale.unit,
       sale.value,
+      sale.owed,
       sale.buyer,
       sale.notes,
       t,
@@ -616,6 +753,101 @@ export async function saveSale(db: SQLiteDatabase, sale: Sale): Promise<void> {
 export async function deleteSale(db: SQLiteDatabase, id: string): Promise<void> {
   const t = now()
   await db.runAsync('UPDATE sales SET deleted_at = ?, updated_at = ? WHERE id = ?', [t, t, id])
+}
+
+export type Price = { crop: string, date: string, unit: string, price: number }
+
+/** What was paid for each unit in every sale that says how much was sold, newest first. */
+export async function listPrices(db: SQLiteDatabase): Promise<Price[]> {
+  return db.getAllAsync<Price>(
+    `SELECT planting.crop, sale.date, sale.unit, sale.value / sale.quantity AS price
+     FROM sales sale JOIN plantings planting ON planting.id = sale.planting_id
+     WHERE sale.quantity > 0 AND sale.unit IS NOT NULL
+       AND sale.deleted_at IS NULL AND planting.deleted_at IS NULL
+     ORDER BY sale.date DESC, sale.created_at DESC`
+  )
+}
+
+/* Budget */
+
+/** Something the person expects to spend money on. */
+export type BudgetItem = {
+  id: string
+  planting_id: string
+  /** Same types as the activities, to compare it with what was spent. */
+  type: string
+  detail: string | null
+  quantity: number | null
+  unit: string | null
+  /** Of each unit, or the total when there is no quantity. */
+  price: number
+}
+
+export async function listBudget(db: SQLiteDatabase, plantingId: string): Promise<BudgetItem[]> {
+  return db.getAllAsync<BudgetItem>(
+    `SELECT * FROM budget_items WHERE planting_id = ? AND deleted_at IS NULL
+     ORDER BY created_at, rowid`,
+    plantingId
+  )
+}
+
+export async function getBudgetItem(db: SQLiteDatabase, id: string): Promise<BudgetItem | null> {
+  return db.getFirstAsync<BudgetItem>(
+    'SELECT * FROM budget_items WHERE id = ? AND deleted_at IS NULL',
+    id
+  )
+}
+
+export async function saveBudgetItem(db: SQLiteDatabase, item: BudgetItem): Promise<void> {
+  const t = now()
+  await db.runAsync(
+    `INSERT INTO budget_items
+       (id, planting_id, type, detail, quantity, unit, price, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       type = excluded.type, detail = excluded.detail, quantity = excluded.quantity,
+       unit = excluded.unit, price = excluded.price, updated_at = excluded.updated_at`,
+    [item.id, item.planting_id, item.type, item.detail, item.quantity, item.unit, item.price, t, t]
+  )
+}
+
+/** Writes the first items of a budget. If it already has some it does nothing: tapping twice is safe. */
+export async function startBudget(
+  db: SQLiteDatabase,
+  plantingId: string,
+  items: BudgetItem[]
+): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    if ((await listBudget(db, plantingId)).length > 0) return
+    for (const item of items) await saveBudgetItem(db, item)
+  })
+}
+
+export async function deleteBudgetItem(db: SQLiteDatabase, id: string): Promise<void> {
+  const t = now()
+  await db.runAsync('UPDATE budget_items SET deleted_at = ?, updated_at = ? WHERE id = ?', [
+    t,
+    t,
+    id,
+  ])
+}
+
+export async function saveExpectedHarvest(
+  db: SQLiteDatabase,
+  plantingId: string,
+  expected: ExpectedHarvest
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE plantings SET expected_quantity = ?, expected_unit = ?, expected_price = ?, updated_at = ?
+     WHERE id = ?`,
+    [
+      expected.expected_quantity,
+      expected.expected_unit,
+      expected.expected_price,
+      now(),
+      plantingId,
+    ]
+  )
 }
 
 /* Settings of this phone */

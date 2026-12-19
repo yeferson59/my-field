@@ -228,6 +228,18 @@ export function Ledger({
   )
 }
 
+/** For comparing at a glance. The exact value is always written next to it. */
+export function Bar({ share }: { share: number }) {
+  const theme = useTheme()
+  return (
+    <View
+      accessible={false}
+      aria-hidden
+      style={[styles.bar, { width: `${Math.max(1, share * 100)}%`, backgroundColor: theme.leaf }]}
+    />
+  )
+}
+
 export function Field({
   label,
   help,
@@ -406,6 +418,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     columnGap: 12,
   },
+  bar: { height: 10, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
   field: {
     minHeight: 56,
     borderTopLeftRadius: 10,

@@ -4,33 +4,44 @@ import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { ActivityIcon, CropSwatch } from '@/components/icon'
-import { AppText, Ledger, LedgerRow, Options, Section, Sheet } from '@/components/ui'
-import { listHarvested, listPlantings, listPlots, listTransactions } from '@/db/repository'
+import { AppText, Bar, Button, Ledger, LedgerRow, Options, Section, Sheet } from '@/components/ui'
+import {
+  listDebts,
+  listExpenses,
+  listHarvested,
+  listPlantings,
+  listPlots,
+  listTransactions,
+} from '@/db/repository'
 import { useQuery } from '@/hooks/use-query'
-import { compareHarvests, summarizeAccounts, type Result } from '@/lib/accounts'
-import { activityTypeFor } from '@/lib/catalog'
-import { formatMoney, formatNumber, NBSP, plainDate } from '@/lib/format'
+import { compareHarvests, summarizeAccounts, sumDebts, type Result } from '@/lib/accounts'
+import { spendingName } from '@/lib/catalog'
+import { formatMoney, formatNumber, NBSP, plainDate, shortDate } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 
 const ALL = 'all'
 
 const load = async (db: SQLiteDatabase) => ({
   transactions: await listTransactions(db),
+  farmExpenses: await listExpenses(db),
+  debts: sumDebts(await listDebts(db)),
   harvests: compareHarvests(await listPlantings(db), await listPlots(db), await listHarvested(db)),
 })
 
 export default function AccountsScreen() {
+  const router = useRouter()
   const theme = useTheme()
   const { data } = useQuery(load)
   const [selected, setSelected] = useState<string | null>(null)
   const title = <Stack.Screen options={{ title: 'Cuentas' }} />
   if (!data) return title
 
-  const { transactions, harvests } = data
+  const { transactions, farmExpenses, debts, harvests } = data
   const years = [...new Set(transactions.map((transaction) => transaction.year))].sort().reverse()
   const year = selected ?? years[0]
-  const { spent, sold, expenses } = summarizeAccounts(transactions, year === ALL ? null : year)
+  const { spent, farm, sold, expenses } = summarizeAccounts(transactions, year === ALL ? null : year)
   const balance = sold - spent
+  const shown = farmExpenses.filter((expense) => year === ALL || expense.date.startsWith(year))
   return (
     <>
       {title}
@@ -53,7 +64,14 @@ export default function AccountsScreen() {
               ) : null}
               <View style={{ gap: 6 }}>
                 <Ledger name="Vendido" value={formatMoney(sold)} />
-                <Ledger name="Gastado" value={formatMoney(spent)} />
+                {farm > 0 ? (
+                  <>
+                    <Ledger name="Gastado en siembras" value={formatMoney(spent - farm)} />
+                    <Ledger name="Gastos de la finca" value={formatMoney(farm)} />
+                  </>
+                ) : (
+                  <Ledger name="Gastado" value={formatMoney(spent)} />
+                )}
                 <View style={[styles.total, { borderTopColor: theme.ink }]}>
                   <Ledger
                     total
@@ -70,7 +88,7 @@ export default function AccountsScreen() {
                     <View key={g.type} style={styles.row}>
                       <ActivityIcon type={g.type} />
                       <View style={{ flex: 1, gap: 4 }}>
-                        <Ledger name={activityTypeFor(g.type).name} value={formatMoney(g.value)} />
+                        <Ledger name={spendingName(g.type)} value={formatMoney(g.value)} />
                         {expenses.length > 1 ? <Bar share={g.value / expenses[0].value} /> : null}
                       </View>
                     </View>
@@ -80,6 +98,57 @@ export default function AccountsScreen() {
             ) : null}
           </>
         ) : null}
+        {debts.toCollect > 0 || debts.toPay > 0 ? (
+          <Section title="Por cobrar y por pagar">
+            <View style={{ gap: 6 }}>
+              {debts.toCollect > 0 ? (
+                <Ledger name="Te deben" value={formatMoney(debts.toCollect)} />
+              ) : null}
+              {debts.toPay > 0 ? <Ledger name="Debes" value={formatMoney(debts.toPay)} /> : null}
+            </View>
+            <AppText v="muted">
+              Ya está contado arriba como vendido o gastado, aunque la plata no se haya movido.
+            </AppText>
+            <Button type="secondary" title="Ver lo pendiente" onPress={() => router.push('/debts')} />
+          </Section>
+        ) : null}
+        <Section title="Gastos de la finca">
+          <AppText>
+            Herramientas, cercas, arriendo y lo que sirve a todos los lotes. Bajan la ganancia total,
+            pero no se le cargan a ningún cultivo.
+          </AppText>
+          {shown.length > 0 ? (
+            <View>
+              {shown.map((expense, i) => (
+                <LedgerRow
+                  key={expense.id}
+                  first={i === 0}
+                  onPress={() =>
+                    router.push({ pathname: '/expense', params: { id: expense.id } })
+                  }>
+                  <View style={styles.row}>
+                    <ActivityIcon type={expense.type} />
+                    <View style={{ flex: 1 }}>
+                      <Ledger
+                        name={expense.detail ?? spendingName(expense.type)}
+                        value={formatMoney(expense.cost)}
+                      />
+                      <AppText v="muted">
+                        {shortDate(expense.date)}
+                        {expense.detail ? `, ${spendingName(expense.type).toLowerCase()}` : ''}
+                      </AppText>
+                    </View>
+                  </View>
+                </LedgerRow>
+              ))}
+            </View>
+          ) : null}
+          <Button
+            type="secondary"
+            title="Anotar gasto de la finca"
+            onPress={() => router.push('/expense')}
+          />
+        </Section>
         {harvests.length > 0 ? (
           <Section title="Cosechas por cultivo">
             {harvests.map((c) => (
@@ -151,20 +220,7 @@ function Group({ crop, results }: { crop: string, results: Result[] }) {
   )
 }
 
-/** For comparing at a glance. The exact value is always written above it. */
-function Bar({ share }: { share: number }) {
-  const theme = useTheme()
-  return (
-    <View
-      accessible={false}
-      aria-hidden
-      style={[styles.bar, { width: `${Math.max(1, share * 100)}%`, backgroundColor: theme.leaf }]}
-    />
-  )
-}
-
 const styles = StyleSheet.create({
   total: { borderTopWidth: 2, paddingTop: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  bar: { height: 10, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
 })

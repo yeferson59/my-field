@@ -4,6 +4,7 @@ import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite'
 import { useCallback, useState } from 'react'
 
 import { DateField } from '@/components/date-field'
+import { OwedField } from '@/components/owed-field'
 import { AppText, Button, Field, Options, Sheet } from '@/components/ui'
 import {
   deleteSale,
@@ -16,7 +17,8 @@ import {
 } from '@/db/repository'
 import { useForm } from '@/hooks/use-form'
 import { useQuery } from '@/hooks/use-query'
-import { activityTypeFor } from '@/lib/catalog'
+import { parseOwed } from '@/lib/accounts'
+import { activityTypeFor, singularUnit } from '@/lib/catalog'
 import { askConfirmation, showAlert } from '@/lib/dialogs'
 import { formatMoney, formatNumber, parseMoney, parseNumber, toISODate } from '@/lib/format'
 
@@ -69,6 +71,7 @@ function Form({
     quantity: sale?.quantity != null ? String(sale.quantity).replace('.', ',') : '',
     unit: sale?.unit ?? unit ?? UNITS[0].id,
     value: sale ? formatNumber(sale.value) : '',
+    owed: sale?.owed != null ? formatNumber(sale.owed) : '',
     buyer: sale?.buyer ?? '',
     notes: sale?.notes ?? '',
   })
@@ -78,11 +81,16 @@ function Form({
   const save = () =>
     submit(async () => {
       if (value === null) {
-        showAlert('Falta cuánto te pagaron', 'Escribe el total, por ejemplo 350.000.')
+        showAlert('Falta en cuánto vendiste', 'Escribe el total, por ejemplo 350.000.')
         return false
       }
       if (v.quantity.trim() && quantity === null) {
         showAlert('Revisa la cantidad', 'Escribe solo el número, por ejemplo 2,5.')
+        return false
+      }
+      const { owed, error } = parseOwed(v.owed, value)
+      if (error) {
+        showAlert('Revisa lo que te deben', error)
         return false
       }
       await saveSale(db, {
@@ -92,6 +100,7 @@ function Form({
         quantity,
         unit: quantity === null ? null : v.unit,
         value,
+        owed,
         buyer: v.buyer.trim() || null,
         notes: v.notes.trim() || null,
       })
@@ -107,7 +116,7 @@ function Form({
     value === null
       ? undefined
       : quantity
-        ? `${formatMoney(value)} en total, ${formatMoney(value / quantity)} por ${v.unit === 'kg' ? 'kg' : v.unit.replace(/s$/, '')}`
+        ? `${formatMoney(value)} en total, ${formatMoney(value / quantity)} por ${singularUnit(v.unit)}`
         : `Se guardará como ${formatMoney(value)}`
 
   return (
@@ -124,11 +133,18 @@ function Form({
       />
       <Options options={UNITS} value={v.unit} onChange={(u) => update({ unit: u })} />
       <Field
-        label="Total que te pagaron"
+        label="Total de la venta"
         keyboardType="decimal-pad"
         value={v.value}
         help={help}
         onChangeText={(next) => update({ value: next })}
+      />
+      <OwedField
+        label="Cuánto te quedaron debiendo (opcional)"
+        paid="Ya te pagaron"
+        value={v.owed}
+        total={value}
+        onChange={(owed) => update({ owed })}
       />
       <Field
         label="Comprador (opcional)"

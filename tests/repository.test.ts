@@ -30,6 +30,7 @@ const planting = {
   planted_on: '2026-11-01',
   ended_on: null,
   days_to_harvest: null,
+  planned: 0 as const,
   notes: null,
 }
 const activity = {
@@ -41,7 +42,7 @@ const activity = {
   quantity: 2,
   unit: 'bultos',
   cost: 180000,
-  waiting_days: null,
+  waiting_days: null, owed: null,
   notes: null,
 }
 
@@ -195,7 +196,7 @@ test('an ended planting leaves no pending reminders', async () => {
 
 test('adds up sales and harvest by planting', async () => {
   const db = await seededDb()
-  const sale = { id: 'v1', planting_id: 's1', date: '2026-12-01', quantity: 100, unit: 'kg', value: 300000, buyer: null, notes: null }
+  const sale = { id: 'v1', planting_id: 's1', date: '2026-12-01', quantity: 100, unit: 'kg', value: 300000, buyer: null, owed: null, notes: null }
   await repo.saveSale(db, sale)
   await repo.saveSale(db, { ...sale, id: 'v2', value: 50000 })
   assert.equal((await repo.getPlanting(db, 's1'))!.total_sales, 350000)
@@ -250,11 +251,12 @@ test('accounts add up by year and type, without deleted records', async () => {
   await repo.saveActivity(db, { ...activity, id: 'a3', type: 'irrigation', cost: 300000 }, [])
   await repo.saveActivity(db, { ...activity, id: 'a4', cost: 999 }, [])
   await repo.deleteActivity(db, 'a4')
-  const sale = { id: 'v1', planting_id: 's1', date: '2026-12-02', quantity: null, unit: null, value: 700000, buyer: null, notes: null }
+  const sale = { id: 'v1', planting_id: 's1', date: '2026-12-02', quantity: null, unit: null, value: 700000, buyer: null, owed: null, notes: null }
   await repo.saveSale(db, sale)
   const transactions = await repo.listTransactions(db)
   assert.deepEqual(summarizeAccounts(transactions, '2026'), {
     sold: 700000,
+    farm: 0,
     spent: 480000,
     expenses: [
       { type: 'irrigation', value: 300000 },
@@ -262,7 +264,7 @@ test('accounts add up by year and type, without deleted records', async () => {
     ],
   })
   assert.deepEqual(summarizeAccounts(transactions, null).expenses[1], { type: 'fertilizer', value: 200000 })
-  assert.deepEqual(summarizeAccounts(transactions, '2025'), { sold: 0, spent: 20000, expenses: [{ type: 'fertilizer', value: 20000 }] })
+  assert.deepEqual(summarizeAccounts(transactions, '2025'), { sold: 0, farm: 0, spent: 20000, expenses: [{ type: 'fertilizer', value: 20000 }] })
 })
 
 test('compares the yield per hectare only when it is known', async () => {

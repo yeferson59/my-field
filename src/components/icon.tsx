@@ -1,7 +1,7 @@
 import { Image } from 'expo-image'
 import { View } from 'react-native'
 
-import { activityTypeFor, type ActivityType } from '@/lib/catalog'
+import type { ActivityType, ExpenseType } from '@/lib/catalog'
 import { templateFor } from '@/lib/templates'
 import { useTheme } from '@/lib/theme'
 
@@ -22,8 +22,13 @@ const CROPS: Record<string, number> = {
 }
 const OTHER_CROP: number = require('@/assets/icons/crops/other.png')
 
-/** White symbol on its own color, to recognize the activity without reading. */
-const ACTIVITIES: Record<ActivityType['id'], { image: number, color: string }> = {
+/** White symbol on its own color, to recognize the activity or the expense without reading. */
+const ACTIVITIES: Record<
+  ActivityType['id'] | ExpenseType['id'],
+  { image: number, color: string }
+> = {
+  land: { image: require('@/assets/icons/actions/land.png'), color: '#6B5410' },
+  seed: { image: require('@/assets/icons/actions/seed.png'), color: '#567300' },
   irrigation: { image: require('@/assets/icons/actions/irrigation.png'), color: '#1769AA' },
   fertilizer: { image: require('@/assets/icons/actions/fertilizer.png'), color: '#7A4B1E' },
   spraying: { image: require('@/assets/icons/actions/spraying.png'), color: '#7B3FA0' },
@@ -31,6 +36,13 @@ const ACTIVITIES: Record<ActivityType['id'], { image: number, color: string }> =
   pruning: { image: require('@/assets/icons/actions/pruning.png'), color: '#0F766E' },
   observation: { image: require('@/assets/icons/actions/observation.png'), color: '#A15C00' },
   harvest: { image: require('@/assets/icons/actions/harvest.png'), color: '#B4430F' },
+  transport: { image: require('@/assets/icons/actions/transport.png'), color: '#3A4FA3' },
+  rent: { image: require('@/assets/icons/actions/rent.png'), color: '#9B2C4A' },
+  tools: { image: require('@/assets/icons/actions/tools.png'), color: '#37616B' },
+  fences: { image: require('@/assets/icons/actions/fences.png'), color: '#8A4A2B' },
+  labor: { image: require('@/assets/icons/actions/labor.png'), color: '#1F6F5C' },
+  utilities: { image: require('@/assets/icons/actions/utilities.png'), color: '#8A6100' },
+  taxes: { image: require('@/assets/icons/actions/taxes.png'), color: '#5B4A8A' },
   other: { image: require('@/assets/icons/actions/other.png'), color: '#4B5563' },
 }
 
@@ -75,7 +87,8 @@ export function CropSwatch({ crop, size }: { crop: string, size: number }) {
 }
 
 export function ActivityIcon({ type, size = 44 }: { type: string, size?: number }) {
-  const { image, color } = ACTIVITIES[activityTypeFor(type).id]
+  // An unknown type, for example from a newer version, looks like "Otra".
+  const { image, color } = ACTIVITIES[type as keyof typeof ACTIVITIES] ?? ACTIVITIES.other
   return (
     <View
       {...HIDDEN}

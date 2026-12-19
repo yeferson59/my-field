@@ -34,7 +34,14 @@ const CROP_OPTIONS = [
 
 export default function PlantingFormScreen() {
   const router = useRouter()
-  const { id, plotId } = useLocalSearchParams<{ id?: string, plotId?: string }>()
+  const { id, plotId, planned, plant } = useLocalSearchParams<{
+    id?: string
+    plotId?: string
+    /** Set to create a plan instead of something already planted. */
+    planned?: string
+    /** Set, with the `id` of a plan, to record that it was planted. */
+    plant?: string
+  }>()
   const load = useCallback(
     async (db: SQLiteDatabase) => ({
       plots: await listPlots(db),
@@ -44,16 +51,26 @@ export default function PlantingFormScreen() {
     [id]
   )
   const { data } = useQuery(load)
+  const isPlan = !plant && !!(id ? data?.planting?.planned : planned)
+  const [editTitle, newTitle] = isPlan
+    ? ['Editar plan', 'Planear siembra']
+    : ['Editar siembra', 'Nueva siembra']
   return (
     <>
-      <Stack.Screen options={{ title: id ? 'Editar siembra' : 'Nueva siembra' }} />
+      <Stack.Screen
+        options={{ title: plant ? 'Registrar siembra' : id ? editTitle : newTitle }}
+      />
       {!data ? null : data.plots.length === 0 ? (
         <Sheet>
           <AppText>Primero crea el lote donde vas a sembrar.</AppText>
           <Button title="Crear lote" onPress={() => router.push('/plot-form')} />
         </Sheet>
       ) : (
-        <Form {...data} plotId={plotId ?? null} />
+        <Form
+          {...data}
+          plotId={plotId ?? null}
+          isPlan={isPlan}
+        />
       )}
     </>
   )
@@ -92,27 +109,32 @@ function Form({
   planting,
   harvests,
   plotId,
+  isPlan,
 }: {
   plots: PlotSummary[]
   planting: Planting | null
   harvests: OwnHarvest[]
   /** Preselected when opened from a plot. */
   plotId: string | null
+  /** Whether it will still be a plan when saved. */
+  isPlan: boolean
 }) {
   const db = useSQLiteContext()
   const theme = useTheme()
   const [id] = useState(() => planting?.id ?? randomUUID())
+  // A plan that has just been planted: only now does it need a real date and reminders.
+  const isPlanting = !!planting?.planned && !isPlan
   const {
     values: v,
     update,
     submit,
     saving,
   } = useForm({
-    templateId: null as string | null,
+    templateId: isPlanting ? (templateFor(planting.crop)?.id ?? OTHER) : (null as string | null),
     plotId: planting?.plot_id ?? plotId ?? (plots.length === 1 ? plots[0].id : null),
     crop: planting?.crop ?? '',
     variety: planting?.variety ?? '',
-    date: planting?.planted_on ?? toISODate(new Date()),
+    date: planting && !isPlanting ? planting.planted_on : toISODate(new Date()),
     /** `null` until the person changes it: use the days for that crop in that plot. */
     daysToHarvest: planting ? String(planting.days_to_harvest ?? '') : null,
     /** Titles of the reminders the person unchecked. */
@@ -146,7 +168,8 @@ function Form({
   const days = /^\d{1,4}$/.test(text) && Number(text) > 0 ? Number(text) : null
   const today = toISODate(new Date())
   // Not suggested when editing: they already exist and are changed from the planting screen.
-  const suggested = planting
+  // Nor in a plan: they are counted from the day it is really planted.
+  const suggested = isPlan || (planting && !isPlanting)
     ? []
     : suggestedTasks(template, days, daysBetween(v.date, today)).map((task) => ({
         ...task,
@@ -156,7 +179,8 @@ function Form({
     t.date >= today && !v.removed.includes(t.title)
 
   // Once it is planted, the advice comes too late.
-  const advice = planting || mean === undefined ? null : rateCrop(v.crop, mean)
+  const advice =
+    (planting && !planting.planned) || mean === undefined ? null : rateCrop(v.crop, mean)
 
   const byClimate = forPlot && `${harvestTime(forPlot.days)}${forPlot.orMore ? ' o más' : ''}`
   const harvestHelp = own
@@ -186,11 +210,11 @@ function Form({
   const save = () =>
     submit(async () => {
       if (!v.crop.trim()) {
-        showAlert('Falta el cultivo', 'Elige una plantilla o escribe qué sembraste.')
+        showAlert('Falta el cultivo', 'Elige uno de la lista o escribe su nombre.')
         return false
       }
       if (!v.plotId) {
-        showAlert('Falta el lote', 'Elige dónde sembraste.')
+        showAlert('Falta el lote', isPlan ? 'Elige dónde vas a sembrar.' : 'Elige dónde sembraste.')
         return false
       }
       if (text && days === null) {
@@ -211,6 +235,7 @@ function Form({
           planted_on: v.date,
           ended_on: planting?.ended_on ?? null,
           days_to_harvest: days,
+          planned: isPlan ? 1 : 0,
           notes: v.notes.trim() || null,
         },
         suggested.filter(isIncluded).map((t) => ({
@@ -223,7 +248,8 @@ function Form({
           every_days: t.every ?? null,
         }))
       )
-    })
+      // A new plan opens right away, because what follows is its budget.
+    }, isPlan && !planting ? { pathname: '/planting/[id]', params: { id } } : undefined)
 
   return (
     <Sheet>
@@ -270,7 +296,14 @@ function Form({
             ) : null}
           </Label>
           <DateField
-            label={template?.start === 'transplant' ? 'Fecha de trasplante' : 'Fecha de siembra'}
+            future={isPlan}
+            label={
+              isPlan
+                ? '¿Cuándo piensas sembrar?'
+                : template?.start === 'transplant'
+                  ? 'Fecha de trasplante'
+                  : 'Fecha de siembra'
+            }
             value={v.date}
             onChange={(date) => update({ date })}
           />
@@ -336,7 +369,11 @@ function Form({
             value={v.notes}
             onChangeText={(notes) => update({ notes })}
           />
-          <Button title="Guardar siembra" disabled={saving} onPress={() => void save()} />
+          <Button
+            title={isPlan ? 'Guardar plan' : 'Guardar siembra'}
+            disabled={saving}
+            onPress={() => void save()}
+          />
         </>
       ) : null}
     </Sheet>

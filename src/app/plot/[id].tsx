@@ -8,7 +8,8 @@ import { PlotRain, PlotTemperature } from '@/components/plot-climate'
 import { PlotForecast } from '@/components/plot-forecast'
 import { PlotMap } from '@/components/plot-map'
 import { RainReadings } from '@/components/rain-readings'
-import { AppText, Button, Label, LedgerRow, Section, Sheet } from '@/components/ui'
+import { PlanRow } from '@/components/rows'
+import { AppText, Button, Label, LedgerRow, Row, Section, Sheet } from '@/components/ui'
 import {
   deletePlot,
   getPlot,
@@ -23,7 +24,7 @@ import { askConfirmation, showAlert } from '@/lib/dialogs'
 import { zoneOf } from '@/lib/forecast'
 import { formatNumber, NBSP, toISODate } from '@/lib/format'
 import { parseOutline } from '@/lib/land'
-import { harvestCountdown, plantingAge } from '@/lib/planting'
+import { harvestCountdown, isGrowing, plansOf, plantingAge } from '@/lib/planting'
 import { measuredByMonth, rainAt } from '@/lib/rain'
 import { rateCrop, SUITABILITY_SOURCES, type Suitability } from '@/lib/suitability'
 import { TEMPLATES } from '@/lib/templates'
@@ -37,13 +38,13 @@ export default function PlotScreen() {
   const load = useCallback(
     async (base: SQLiteDatabase) => {
       const plot = await getPlot(base, id)
+      const inPlot = (await listPlantings(base)).filter((planting) => planting.plot_id === id)
       const point = plot?.lat != null && plot.lon != null ? { lat: plot.lat, lon: plot.lon } : null
       return {
         plot,
         point,
-        plantings: (await listPlantings(base)).filter(
-          (planting) => planting.plot_id === id && !planting.ended_on
-        ),
+        plantings: inPlot.filter(isGrowing),
+        plans: plansOf(inPlot),
         rain: point && rainAt(point.lat, point.lon),
         readings: await listRainReadings(base, { plotId: id }),
         forecast: point && (await readForecast(base, zoneOf(point.lat, point.lon))),
@@ -54,7 +55,7 @@ export default function PlotScreen() {
   const { data, reload } = useQuery(load)
 
   if (!data) return <Sheet>{null}</Sheet>
-  const { plot, point, plantings, rain, readings, forecast } = data
+  const { plot, point, plantings, plans, rain, readings, forecast } = data
   if (!plot) {
     return (
       <Sheet>
@@ -74,7 +75,10 @@ export default function PlotScreen() {
     try {
       if (await deletePlot(db, id)) router.back()
       else
-        showAlert('Este lote tiene siembras', 'Elimina primero sus siembras para poder borrarlo.')
+        showAlert(
+          'Este lote tiene siembras',
+          'Elimina primero sus siembras y planes para poder borrarlo.'
+        )
     } catch (error) {
       showAlert('No se pudo eliminar', error instanceof Error ? error.message : String(error))
     }
@@ -91,7 +95,17 @@ export default function PlotScreen() {
             title="Sembrar aquí"
             onPress={() => router.push({ pathname: '/planting-form', params: { plotId: id } })}
           />
-          <Button type="secondary" title="Editar lote" onPress={() => edit()} />
+          <Row>
+            <Button
+              flex={1}
+              type="secondary"
+              title="Planear siembra"
+              onPress={() =>
+                router.push({ pathname: '/planting-form', params: { plotId: id, planned: '1' } })
+              }
+            />
+            <Button flex={1} type="secondary" title="Editar lote" onPress={() => edit()} />
+          </Row>
         </View>
         {plantings.length > 0 ? (
           <Section title="Sembrado ahora">
@@ -117,6 +131,15 @@ export default function PlotScreen() {
                     </View>
                   </View>
                 </LedgerRow>
+              ))}
+            </View>
+          </Section>
+        ) : null}
+        {plans.length > 0 ? (
+          <Section title="Por sembrar">
+            <View>
+              {plans.map((planting, i) => (
+                <PlanRow key={planting.id} planting={planting} showPlot={false} first={i === 0} />
               ))}
             </View>
           </Section>

@@ -1,4 +1,4 @@
-import { usePreventRemove, useRouter } from 'expo-router'
+import { usePreventRemove, useRouter, type Href } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 
 import { askConfirmation, showAlert } from '@/lib/dialogs'
@@ -9,7 +9,7 @@ export function useForm<T extends object>(initial: T) {
   const [values, setValues] = useState(initial)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [finished, setFinished] = useState(false)
+  const [finished, setFinished] = useState<{ next?: Href } | null>(null)
   const busy = useRef(false)
 
   usePreventRemove(dirty && !finished, ({ repeat }) => {
@@ -25,7 +25,8 @@ export function useForm<T extends object>(initial: T) {
 
   // Closes in an effect so that the exit lock is already gone.
   useEffect(() => {
-    if (finished) router.back()
+    if (finished?.next) router.replace(finished.next)
+    else if (finished) router.back()
   }, [finished, router])
 
   const update = (changes: Partial<T>) => {
@@ -33,14 +34,17 @@ export function useForm<T extends object>(initial: T) {
     setValues((v) => ({ ...v, ...changes }))
   }
 
-  /** Runs the action and closes the screen if it works. `false` keeps it open. */
-  const submit = async (action: () => Promise<void | false>) => {
+  /**
+   * Runs the action and closes the screen if it works. `false` keeps it open. With `next`, that screen
+   * takes the place of the form instead of going back.
+   */
+  const submit = async (action: () => Promise<void | false>, next?: Href) => {
     if (busy.current) return
     busy.current = true
     setSaving(true)
     try {
       if ((await action()) !== false) {
-        setFinished(true)
+        setFinished({ next })
         return // still busy: the screen is closing
       }
     } catch (error) {

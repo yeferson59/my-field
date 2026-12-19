@@ -10,11 +10,12 @@ import { useQuery } from '@/hooks/use-query'
 import { temperatureAtElevation } from '@/lib/climate'
 import { formatNumber, NBSP } from '@/lib/format'
 import { parseOutline } from '@/lib/land'
+import { isGrowing } from '@/lib/planting'
 import { useTheme } from '@/lib/theme'
 
 const load = async (db: SQLiteDatabase) => ({
   plots: await listPlots(db),
-  active: (await listPlantings(db)).filter((planting) => !planting.ended_on),
+  active: (await listPlantings(db)).filter(isGrowing),
 })
 
 export default function PlotsScreen() {

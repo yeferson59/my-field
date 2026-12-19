@@ -5,6 +5,7 @@ import { migrate, MIGRATIONS } from './schema.ts'
 /**
  * Parents before children, so that what a row points to already exists when inserting it.
  * The value is the name each table had before version 6 of the database, when names were in Spanish.
+ * Newer tables never had one.
  */
 const TABLES = {
   plots: 'lotes',
@@ -14,6 +15,8 @@ const TABLES = {
   tasks: 'tareas',
   sales: 'ventas',
   rain_readings: 'lluvias',
+  budget_items: 'budget_items',
+  expenses: 'expenses',
 } as const
 type Table = keyof typeof TABLES
 

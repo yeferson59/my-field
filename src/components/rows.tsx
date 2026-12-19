@@ -2,12 +2,14 @@ import { Image } from 'expo-image'
 import { useRouter } from 'expo-router'
 import { Pressable, StyleSheet, View } from 'react-native'
 
-import { ActivityIcon } from '@/components/icon'
+import { ActivityIcon, CropSwatch } from '@/components/icon'
 import { AppText, LedgerRow } from '@/components/ui'
-import type { ActivitySummary, TaskSummary } from '@/db/repository'
+import type { ActivitySummary, PlantingSummary, TaskSummary } from '@/db/repository'
+import { estimateSummary } from '@/lib/budget'
 import { activityTypeFor } from '@/lib/catalog'
 import { daysBetween, formatMoney, formatNumber, NBSP, shortDate, toISODate } from '@/lib/format'
 import { photoUri } from '@/lib/photos'
+import { planDate } from '@/lib/planting'
 import { useTheme } from '@/lib/theme'
 
 export function dueLabel(task: TaskSummary, today: string): string {
@@ -67,6 +69,36 @@ export function TaskRow({
   )
 }
 
+/** A planting that is only a plan, with what it should leave. */
+export function PlanRow({
+  planting,
+  showPlot = true,
+  first = false,
+}: {
+  planting: PlantingSummary
+  showPlot?: boolean
+  first?: boolean
+}) {
+  const router = useRouter()
+  return (
+    <LedgerRow
+      first={first}
+      onPress={() => router.push({ pathname: '/planting/[id]', params: { id: planting.id } })}>
+      <View style={styles.row}>
+        <CropSwatch crop={planting.crop} size={56} />
+        <View style={{ flex: 1 }}>
+          <AppText v="strong">
+            {[planting.crop, planting.variety].filter(Boolean).join(' ')}
+            {showPlot ? ` en ${planting.plot_name}` : ''}
+          </AppText>
+          <AppText v="muted">{planDate(planting, toISODate(new Date()))}</AppText>
+          <AppText v="muted">{estimateSummary(planting)}</AppText>
+        </View>
+      </View>
+    </LedgerRow>
+  )
+}
+
 function ActivityRow({
   activity,
   showPlanting,
@@ -99,6 +131,7 @@ function ActivityRow({
             ) : null}
           </View>
           {usedText ? <AppText>{usedText}</AppText> : null}
+          {activity.owed ? <AppText v="muted">Debes {formatMoney(activity.owed)}</AppText> : null}
           {showPlanting ? (
             <AppText v="muted">
               {activity.crop} en {activity.plot_name}

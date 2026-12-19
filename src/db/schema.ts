@@ -231,6 +231,50 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX idx_sales_planting ON sales(planting_id, date);
   CREATE INDEX idx_rain_readings_plot ON rain_readings(plot_id, date);
   `,
+  `
+  -- planned = 1: not planted yet, and planted_on is the day the person has in mind.
+  -- expected_price: what they hope to be paid for each expected_unit.
+  ALTER TABLE plantings ADD COLUMN planned INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE plantings ADD COLUMN expected_quantity REAL;
+  ALTER TABLE plantings ADD COLUMN expected_unit TEXT;
+  ALTER TABLE plantings ADD COLUMN expected_price REAL;
+
+  -- What the person expects to spend. price: of each unit, or the total when there is no quantity.
+  CREATE TABLE budget_items (
+    id TEXT PRIMARY KEY NOT NULL,
+    planting_id TEXT NOT NULL REFERENCES plantings(id),
+    type TEXT NOT NULL,
+    detail TEXT,
+    quantity REAL,
+    unit TEXT,
+    price REAL NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  CREATE INDEX idx_budget_items_planting ON budget_items(planting_id);
+  `,
+  `
+  -- What the whole farm costs, such as tools or fences. It belongs to no planting.
+  CREATE TABLE expenses (
+    id TEXT PRIMARY KEY NOT NULL,
+    type TEXT NOT NULL,
+    date TEXT NOT NULL,
+    detail TEXT,
+    cost REAL NOT NULL,
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+  CREATE INDEX idx_expenses_date ON expenses(date);
+  `,
+  `
+  -- What is still unpaid of a sale or an expense. NULL when nothing is owed.
+  ALTER TABLE sales ADD COLUMN owed REAL;
+  ALTER TABLE activities ADD COLUMN owed REAL;
+  ALTER TABLE expenses ADD COLUMN owed REAL;
+  `,
 ]
 
 export async function prepareDatabase(db: SQLiteDatabase): Promise<void> {

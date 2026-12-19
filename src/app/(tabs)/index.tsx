@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { TilledSoil } from '@/components/furrow'
 import { Backdrop, Hill } from '@/components/hill'
 import { Parcel } from '@/components/parcel'
-import { dueLabel, Journal, TaskRow } from '@/components/rows'
+import { dueLabel, Journal, PlanRow, TaskRow } from '@/components/rows'
 import { AppText, Button, Row, Section, useTabInsets } from '@/components/ui'
 import {
   listActivities,
@@ -29,17 +29,22 @@ import {
   shortDate,
   toISODate,
 } from '@/lib/format'
+import { isGrowing, planDate, plansOf } from '@/lib/planting'
 import { useTheme } from '@/lib/theme'
 
-const load = async (db: SQLiteDatabase) => ({
-  plots: await listPlots(db),
-  active: (await listPlantings(db)).filter((planting) => !planting.ended_on),
-  recent: await listActivities(db, { limit: 8 }),
-  tasks: await listTasks(db),
-  lastBackup: await readSetting(db, 'last_backup'),
-  forecast: await readForecast(db),
-  reading: (await listRainReadings(db, { limit: 1 }))[0],
-})
+const load = async (db: SQLiteDatabase) => {
+  const plantings = await listPlantings(db)
+  return {
+    plots: await listPlots(db),
+    active: plantings.filter(isGrowing),
+    plans: plansOf(plantings),
+    recent: await listActivities(db, { limit: 8 }),
+    tasks: await listTasks(db),
+    lastBackup: await readSetting(db, 'last_backup'),
+    forecast: await readForecast(db),
+    reading: (await listRainReadings(db, { limit: 1 }))[0],
+  }
+}
 
 /** The screen is the field: a sky with what is due today, the plantings as parcels, and the ground. */
 export default function HomeScreen() {
@@ -49,14 +54,14 @@ export default function HomeScreen() {
   const { data } = useQuery(load)
   if (!data) return <View style={{ flex: 1, backgroundColor: theme.sky }} />
 
-  const { plots, active, recent, tasks, lastBackup, forecast, reading } = data
+  const { plots, active, plans, recent, tasks, lastBackup, forecast, reading } = data
   const today = toISODate(new Date())
   const [first, ...others] = tasks.filter((task) => task.date <= today)
   const upcoming = tasks.filter((task) => task.date > today)
   const week = upcoming.filter((task) => task.date <= addDays(today, 7))
   const backupMissing = recent.length >= 5 && (!lastBackup || daysBetween(lastBackup, today) > 14)
   const hasPlantings = active.length > 0
-  const hasGround = week.length > 0 || backupMissing || recent.length > 0
+  const hasGround = week.length > 0 || plans.length > 0 || backupMissing || recent.length > 0
   const logActivity = () => router.push('/activity')
   const rainToday = forecast?.days.find((day) => day.date === today)
 
@@ -96,12 +101,6 @@ export default function HomeScreen() {
             text="Un lote es el pedazo de tierra donde siembras. Todo se guarda en este teléfono y funciona sin internet.">
             <Button title="Crear mi primer lote" onPress={() => router.push('/plot-form')} />
           </Greeting>
-        ) : !hasPlantings ? (
-          <Greeting
-            title="La tierra está lista"
-            text="Registra qué sembraste para seguirlo día a día.">
-            <Button title="Registrar una siembra" onPress={() => router.push('/planting-form')} />
-          </Greeting>
         ) : first ? (
           <>
             <TodayTask task={first} today={today} />
@@ -122,6 +121,37 @@ export default function HomeScreen() {
               </View>
             ) : null}
           </>
+        ) : !hasPlantings ? (
+          <Greeting
+            title="La tierra está lista"
+            text={
+              plans[0]
+                ? `Tienes planeado sembrar ${plans[0].crop.toLowerCase()} en ${plans[0].plot_name}. ${planDate(plans[0], today)}.`
+                : 'Registra lo que ya sembraste, o planea antes de sembrar para saber si deja ganancia.'
+            }>
+            {plans[0] ? (
+              <Button
+                title="Ver el plan"
+                onPress={() =>
+                  router.push({ pathname: '/planting/[id]', params: { id: plans[0].id } })
+                }
+              />
+            ) : (
+              <>
+                <Button
+                  title="Registrar una siembra"
+                  onPress={() => router.push('/planting-form')}
+                />
+                <Button
+                  type="veil"
+                  title="Planear antes de sembrar"
+                  onPress={() =>
+                    router.push({ pathname: '/planting-form', params: { planned: '1' } })
+                  }
+                />
+              </>
+            )}
+          </Greeting>
         ) : (
           <Greeting
             title="Hoy no toca nada"
@@ -155,6 +185,15 @@ export default function HomeScreen() {
                 <View>
                   {week.map((task, i) => (
                     <TaskRow key={task.id} task={task} showPlanting first={i === 0} />
+                  ))}
+                </View>
+              </Section>
+            ) : null}
+            {plans.length > 0 ? (
+              <Section title="Por sembrar">
+                <View>
+                  {plans.map((planting, i) => (
+                    <PlanRow key={planting.id} planting={planting} first={i === 0} />
                   ))}
                 </View>
               </Section>

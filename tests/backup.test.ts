@@ -215,6 +215,7 @@ test('restoring an old backup does not overwrite newer data or bring back delete
     planted_on: '2026-03-01',
     ended_on: null,
     days_to_harvest: null,
+    planned: 0,
     notes: null,
   })
   await repo.deleteActivity(db, 'a1')

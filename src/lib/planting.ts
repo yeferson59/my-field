@@ -3,6 +3,16 @@ import { daysBetween, plainDate } from './format.ts'
 
 type PlantingDates = Pick<PlantingSummary, 'planted_on' | 'ended_on' | 'days_to_harvest'>
 
+/** In the ground right now: neither a plan nor ended. */
+export const isGrowing = (planting: Pick<PlantingSummary, 'planned' | 'ended_on'>): boolean =>
+  !planting.planned && !planting.ended_on
+
+/** What is still to be planted, soonest first. */
+export const plansOf = (plantings: PlantingSummary[]): PlantingSummary[] =>
+  plantings
+    .filter((planting) => planting.planned)
+    .sort((a, b) => a.planted_on.localeCompare(b.planted_on))
+
 const plural = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`
 
 export const plantingDays = (planting: PlantingDates, today: string): number =>
@@ -12,6 +22,14 @@ export function plantingAge(planting: PlantingDates, today: string): string {
   const days = plantingDays(planting, today)
   if (planting.ended_on) return `duró ${plural(days)}`
   return days === 0 ? 'sembrado hoy' : `${plural(days)} de sembrado`
+}
+
+/** When a plan is meant to be planted: "Para el 3 mar, en 12 días". */
+export function planDate({ planted_on }: PlantingDates, today: string): string {
+  const days = daysBetween(today, planted_on)
+  if (days === 0) return 'Para hoy'
+  const date = plainDate(planted_on, today)
+  return days > 0 ? `Para el ${date}, en ${plural(days)}` : `Era para el ${date}`
 }
 
 /** `null` if the duration is unknown or the planting has ended. */

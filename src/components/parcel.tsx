@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router'
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
-import { Furrow } from '@/components/furrow'
+import { Furrow, TilledSoil } from '@/components/furrow'
 import { Hill } from '@/components/hill'
 import { CropIcon } from '@/components/icon'
 import { AppText } from '@/components/ui'
@@ -25,7 +25,7 @@ function Ground({
   return (
     <>
       {children}
-      <Furrow planting={planting} tasks={tasks} />
+      {planting.planned ? <TilledSoil /> : <Furrow planting={planting} tasks={tasks} />}
       {/* Extra soil: the next hill overlaps it. */}
       <View style={{ height: 40, backgroundColor: theme.soil }} />
     </>
