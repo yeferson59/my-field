@@ -119,9 +119,6 @@ hasta la cosecha y banderas en los próximos recordatorios.
 
 ## Estructura
 
-El código está en inglés y sin `;`, salvo dentro de las consultas SQL, que los necesitan. Los textos que
-ve la persona están en español.
-
 - `src/app`: pantallas
 - `src/db/schema.ts`: tablas. Para cambiarlas agrega una migración al final y no edites las viejas.
   Las versiones 1 a 5 siguen en español porque ya están en los teléfonos: la 6 pasa todo a inglés
