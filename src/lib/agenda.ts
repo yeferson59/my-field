@@ -1,28 +1,33 @@
-import type { TareaResumen } from '../db/repositorio.ts';
-import { aFechaISO, desdeFechaISO } from './formato.ts';
+import type { TaskSummary } from '../db/repository.ts'
+import { parseISODate, toISODate } from './format.ts'
 
-export const HORA_AVISO = 6;
-/** iPhone guarda como máximo 64 avisos por app; se deja un margen. */
-const MAXIMO = 60;
+export const NOTICE_HOUR = 6
+/** iPhone keeps at most 64 notifications per app. Leave some margin. */
+const MAX_NOTICES = 60
 
-export type Aviso = { cuando: Date; cuerpo: string };
+export type Notice = { when: Date, body: string }
 
-/** Un aviso por día con todo lo que toca, en vez de uno por tarea. */
-export function avisosPorDia(tareas: TareaResumen[], ahora: Date): Aviso[] {
-  const dias = new Map<string, TareaResumen[]>();
-  for (const t of tareas) {
-    if (t.fecha < aFechaISO(ahora)) continue;
-    dias.set(t.fecha, [...(dias.get(t.fecha) ?? []), t]);
+/** One notification per day with everything that is due, instead of one per task. */
+export function dailyNotices(tasks: TaskSummary[], now: Date): Notice[] {
+  const days = new Map<string, TaskSummary[]>()
+  for (const task of tasks) {
+    if (task.date < toISODate(now)) continue
+    days.set(task.date, [...(days.get(task.date) ?? []), task])
   }
-  return [...dias.entries()]
+  return [...days.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([fecha, lista]) => {
-      const cuando = desdeFechaISO(fecha);
-      cuando.setHours(HORA_AVISO);
-      const [primera, ...resto] = lista;
-      const mas = resto.length === 0 ? '' : resto.length === 1 ? ' y 1 tarea más' : ` y ${resto.length} tareas más`;
-      return { cuando, cuerpo: `${primera.titulo} · ${primera.cultivo}, ${primera.lote_nombre}${mas}` };
+    .map(([date, dayTasks]) => {
+      const when = parseISODate(date)
+      when.setHours(NOTICE_HOUR)
+      const [first, ...rest] = dayTasks
+      const more =
+        rest.length === 0
+          ? ''
+          : rest.length === 1
+            ? ' y 1 tarea más'
+            : ` y ${rest.length} tareas más`
+      return { when, body: `${first.title} · ${first.crop}, ${first.plot_name}${more}` }
     })
-    .filter((a) => a.cuando > ahora)
-    .slice(0, MAXIMO);
+    .filter((a) => a.when > now)
+    .slice(0, MAX_NOTICES)
 }

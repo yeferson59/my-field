@@ -1,78 +1,78 @@
-import * as Location from 'expo-location';
-import { useEffect, useRef, useState } from 'react';
+import * as Location from 'expo-location'
+import { useEffect, useRef, useState } from 'react'
 
-import { aLectura, promediar, type Lectura } from '@/lib/terreno';
+import { average, toReading, type Reading } from '@/lib/land'
 
-export type EstadoGps = 'buscando' | 'activo' | 'sin-permiso' | 'aproximada' | 'apagado';
+export type GpsStatus = 'searching' | 'active' | 'no-permission' | 'approximate' | 'off'
 
-/** Tiempo quieto en cada esquina. */
-const MUESTRA_MS = 8000;
+/** Time standing still at each corner. */
+const SAMPLE_MS = 8000
 
-/** Sigue el GPS mientras la pantalla está abierta. No necesita internet. */
+/** Follows the GPS while the screen is open. Works offline. */
 export function useGps() {
-  const [estado, setEstado] = useState<EstadoGps>('buscando');
-  const [actual, setActual] = useState<Lectura | null>(null);
-  const [intento, setIntento] = useState(0);
-  const oyentes = useRef(new Set<(l: Lectura) => void>());
+  const [status, setStatus] = useState<GpsStatus>('searching')
+  const [current, setCurrent] = useState<Reading | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const listeners = useRef(new Set<(reading: Reading) => void>())
 
   useEffect(() => {
-    let vivo = true;
-    let suscripcion: Location.LocationSubscription | undefined;
-    const pasarA = (nuevo: EstadoGps) => {
-      if (vivo) setEstado(nuevo);
-    };
+    let alive = true
+    let subscription: Location.LocationSubscription | undefined
+    const moveTo = (next: GpsStatus) => {
+      if (alive) setStatus(next)
+    }
     void (async () => {
       try {
-        const permiso = await Location.requestForegroundPermissionsAsync();
-        if (!permiso.granted) return pasarA('sin-permiso');
-        if (permiso.ios?.accuracy === 'reduced' || permiso.android?.accuracy === 'coarse') {
-          return pasarA('aproximada');
+        const permission = await Location.requestForegroundPermissionsAsync()
+        if (!permission.granted) return moveTo('no-permission')
+        if (permission.ios?.accuracy === 'reduced' || permission.android?.accuracy === 'coarse') {
+          return moveTo('approximate')
         }
-        const nueva = await Location.watchPositionAsync(
+        const started = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.BestForNavigation,
             timeInterval: 1000,
             distanceInterval: 0,
           },
-          (posicion) => {
-            if (!vivo) return;
-            const l = aLectura(posicion);
-            setActual(l);
-            setEstado('activo');
-            oyentes.current.forEach((avisar) => avisar(l));
+          (position) => {
+            if (!alive) return
+            const reading = toReading(position)
+            setCurrent(reading)
+            setStatus('active')
+            listeners.current.forEach((notify) => notify(reading))
           },
-          () => pasarA('apagado')
-        );
-        if (vivo) suscripcion = nueva;
-        else nueva.remove();
+          () => moveTo('off')
+        )
+        if (alive) subscription = started
+        else started.remove()
       } catch {
-        pasarA('apagado');
+        moveTo('off')
       }
-    })();
+    })()
     return () => {
-      vivo = false;
-      suscripcion?.remove();
-    };
-  }, [intento]);
+      alive = false
+      subscription?.remove()
+    }
+  }, [attempt])
 
-  /** Promedia las lecturas de los próximos segundos. `null` si no llegó ninguna. */
-  const tomar = async (): Promise<Lectura | null> => {
-    const lecturas: Lectura[] = [];
-    const anotar = (l: Lectura) => void lecturas.push(l);
-    oyentes.current.add(anotar);
-    // Con el teléfono quieto puede no avisar de nada nuevo: se pide al menos una lectura.
+  /** Averages the readings of the next few seconds, or `null` if there were none. */
+  const sample = async (): Promise<Reading | null> => {
+    const readings: Reading[] = []
+    const record = (reading: Reading) => void readings.push(reading)
+    listeners.current.add(record)
+    // With the phone still there may be no new events, so ask for at least one reading.
     Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.BestForNavigation })
-      .then((posicion) => anotar(aLectura(posicion)))
-      .catch(() => undefined);
-    await new Promise((seguir) => setTimeout(seguir, MUESTRA_MS));
-    oyentes.current.delete(anotar);
-    return promediar(lecturas);
-  };
+      .then((position) => record(toReading(position)))
+      .catch(() => undefined)
+    await new Promise((resolve) => setTimeout(resolve, SAMPLE_MS))
+    listeners.current.delete(record)
+    return average(readings)
+  }
 
-  const reintentar = () => {
-    setEstado('buscando');
-    setIntento((n) => n + 1);
-  };
+  const retry = () => {
+    setStatus('searching')
+    setAttempt((n) => n + 1)
+  }
 
-  return { estado, actual, tomar, reintentar };
+  return { status, current, sample, retry }
 }

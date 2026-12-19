@@ -1,80 +1,82 @@
-import { Archivo_400Regular } from '@expo-google-fonts/archivo/400Regular';
-import { Archivo_600SemiBold } from '@expo-google-fonts/archivo/600SemiBold';
-import { Sansita_800ExtraBold } from '@expo-google-fonts/sansita/800ExtraBold';
-import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { addDatabaseChangeListener, SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
-import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { Archivo_400Regular } from '@expo-google-fonts/archivo/400Regular'
+import { Archivo_600SemiBold } from '@expo-google-fonts/archivo/600SemiBold'
+import { Sansita_800ExtraBold } from '@expo-google-fonts/sansita/800ExtraBold'
+import { useFonts } from 'expo-font'
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
+import { addDatabaseChangeListener, SQLiteProvider, useSQLiteContext } from 'expo-sqlite'
+import { StatusBar } from 'expo-status-bar'
+import { useEffect } from 'react'
+import { useColorScheme } from 'react-native'
 
-import { prepararBase } from '@/db/esquema';
-import { programarAvisos } from '@/lib/recordatorios';
-import { letra, useTema } from '@/lib/tema';
+import { prepareDatabase } from '@/db/schema'
+import { scheduleNotifications } from '@/lib/reminders'
+import { fonts, useTheme } from '@/lib/theme'
 
-void SplashScreen.preventAutoHideAsync();
+void SplashScreen.preventAutoHideAsync()
 
-// Vienen dentro de la app: se ven igual sin internet.
-const LETRAS = { Archivo_400Regular, Archivo_600SemiBold, Sansita_800ExtraBold };
+// Bundled with the app, so they look the same without internet.
+const FONTS = { Archivo_400Regular, Archivo_600SemiBold, Sansita_800ExtraBold }
 
-const OPCIONES_BASE = { enableChangeListener: true };
-const AFECTAN_AVISOS = ['tareas', 'siembras', 'lotes'];
+// Renaming this file would leave the data already on the phone behind.
+const DB_NAME = 'campo.db'
+const DB_OPTIONS = { enableChangeListener: true }
+const NOTIFICATION_TABLES = ['tasks', 'plantings', 'plots']
 
-/** Mantiene los avisos del teléfono al día con cualquier cambio, venga de la pantalla que venga. */
-function Avisos() {
-  const db = useSQLiteContext();
+/** Keeps the phone notifications in sync with any change, whichever screen it comes from. */
+function NotificationSync() {
+  const db = useSQLiteContext()
   useEffect(() => {
-    void programarAvisos(db);
-    let espera: ReturnType<typeof setTimeout> | undefined;
-    const suscripcion = addDatabaseChangeListener(({ tableName }) => {
-      if (!AFECTAN_AVISOS.includes(tableName)) return;
-      clearTimeout(espera);
-      espera = setTimeout(() => void programarAvisos(db), 800);
-    });
+    void scheduleNotifications(db)
+    let wait: ReturnType<typeof setTimeout> | undefined
+    const subscription = addDatabaseChangeListener(({ tableName }) => {
+      if (!NOTIFICATION_TABLES.includes(tableName)) return
+      clearTimeout(wait)
+      wait = setTimeout(() => void scheduleNotifications(db), 800)
+    })
     return () => {
-      clearTimeout(espera);
-      suscripcion.remove();
-    };
-  }, [db]);
-  return null;
+      clearTimeout(wait)
+      subscription.remove()
+    }
+  }, [db])
+  return null
 }
 
-export default function Raiz() {
-  const tema = useTema();
-  const [cargadas, error] = useFonts(LETRAS);
-  // Si una fuente falla, la app abre igual con la del teléfono.
-  const lista = cargadas || error !== null;
+export default function RootLayout() {
+  const theme = useTheme()
+  const [loaded, error] = useFonts(FONTS)
+  // If a font fails to load, the app still opens with the system one.
+  const ready = loaded || error !== null
   useEffect(() => {
-    if (lista) SplashScreen.hide();
-  }, [lista]);
-  const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme;
-  const colores = {
+    if (ready) SplashScreen.hide()
+  }, [ready])
+  const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme
+  const colors = {
     ...base.colors,
-    primary: tema.tinta,
-    background: tema.fondo,
-    card: tema.fondo,
-    text: tema.tinta,
-    border: tema.linea,
-  };
-  if (!lista) return null;
+    primary: theme.ink,
+    background: theme.background,
+    card: theme.background,
+    text: theme.ink,
+    border: theme.line,
+  }
+  if (!ready) return null
   return (
-    <SQLiteProvider databaseName="campo.db" onInit={prepararBase} options={OPCIONES_BASE}>
-      <Avisos />
-      <ThemeProvider value={{ ...base, colors: colores }}>
+    <SQLiteProvider databaseName={DB_NAME} onInit={prepareDatabase} options={DB_OPTIONS}>
+      <NotificationSync />
+      <ThemeProvider value={{ ...base, colors }}>
         <StatusBar style="auto" />
         <Stack
           screenOptions={{
             headerBackTitle: 'Atrás',
             headerShadowVisible: false,
-            headerTitleStyle: { fontFamily: letra.fuerte },
-            headerBackTitleStyle: { fontFamily: letra.texto },
+            headerTitleStyle: { fontFamily: fonts.strong },
+            headerBackTitleStyle: { fontFamily: fonts.text },
           }}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Inicio' }} />
-          <Stack.Screen name="siembra/[id]" options={{ title: 'Siembra' }} />
-          <Stack.Screen name="lote/[id]" options={{ title: 'Lote' }} />
+          <Stack.Screen name="planting/[id]" options={{ title: 'Siembra' }} />
+          <Stack.Screen name="plot/[id]" options={{ title: 'Lote' }} />
         </Stack>
       </ThemeProvider>
     </SQLiteProvider>
-  );
+  )
 }

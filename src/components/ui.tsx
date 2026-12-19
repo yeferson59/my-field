@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react'
 import {
   KeyboardAvoidingView,
   Platform,
@@ -12,126 +12,131 @@ import {
   type TextInputProps,
   type TextProps,
   type ViewStyle,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { Simbolo } from '@/components/icono';
-import { Fondo, Loma } from '@/components/loma';
-import { letra, useTema } from '@/lib/tema';
+import { Backdrop, Hill } from '@/components/hill'
+import { Glyph } from '@/components/icon'
+import { fonts, useTheme } from '@/lib/theme'
 
-type Variante = 'gigante' | 'titulo' | 'subtitulo' | 'cuerpo' | 'fuerte' | 'suave' | 'pie';
+type Variant = 'display' | 'title' | 'subtitle' | 'body' | 'strong' | 'muted' | 'caption'
 
-export function Texto({ v = 'cuerpo', style, ...resto }: TextProps & { v?: Variante }) {
-  const tema = useTema();
-  const color = v === 'suave' ? tema.suave : tema.tinta;
-  const esTitulo = v === 'gigante' || v === 'titulo' || v === 'subtitulo';
+export function AppText({ v = 'body', style, ...rest }: TextProps & { v?: Variant }) {
+  const theme = useTheme()
+  const color = v === 'muted' ? theme.muted : theme.ink
+  const isTitle = v === 'display' || v === 'title' || v === 'subtitle'
   return (
     <Text
-      accessibilityRole={esTitulo ? 'header' : undefined}
-      // Con la letra del teléfono muy grande, un título sin tope llenaría la pantalla.
-      maxFontSizeMultiplier={esTitulo ? 1.4 : undefined}
-      style={[{ color }, estilos[v], style]}
-      {...resto}
+      accessibilityRole={isTitle ? 'header' : undefined}
+      // With very large system text, an uncapped title would fill the screen.
+      maxFontSizeMultiplier={isTitle ? 1.4 : undefined}
+      style={[{ color }, styles[v], style]}
+      {...rest}
     />
-  );
+  )
 }
 
-/** Alto de la barra de pestañas del iPhone, que flota sobre el contenido. */
-const BARRA_IPHONE = 84;
+/** Height of the iPhone tab bar, which floats over the content. */
+const IPHONE_TAB_BAR = 84
 
-/** Espacio que hay que dejar libre en una pestaña: la hora arriba y la barra de pestañas abajo. */
-export function useEspacios(): { arriba: number; abajo: number } {
-  const { top, bottom } = useSafeAreaInsets();
+/** Space a tab must leave free: the clock on top and the tab bar at the bottom. */
+export function useTabInsets(): { top: number, bottom: number } {
+  const { top, bottom } = useSafeAreaInsets()
   return Platform.select({
-    // El ajuste automático está apagado en `(tabs)/_layout.tsx`.
-    ios: { arriba: top + 16, abajo: Math.max(bottom, BARRA_IPHONE) },
-    web: { arriba: 84, abajo: 0 }, // en web la barra flota arriba
-    default: { arriba: top + 20, abajo: 0 }, // en Android el contenido ya termina sobre la barra
-  });
+    // The automatic inset is turned off in `(tabs)/_layout.tsx`.
+    ios: { top: top + 16, bottom: Math.max(bottom, IPHONE_TAB_BAR) },
+    web: { top: 84, bottom: 0 }, // on web the bar floats on top
+    default: { top: top + 20, bottom: 0 }, // on Android the content already ends above the bar
+  })
 }
 
-/** Pestaña: título en el cielo y contenido sobre una loma. */
-export function Pantalla({ titulo, children }: { titulo: string; children: ReactNode }) {
-  const tema = useTema();
-  const { arriba, abajo } = useEspacios();
+/** Tab: title on the sky and content on a hill. */
+export function TabScreen({ title, children }: { title: string, children: ReactNode }) {
+  const theme = useTheme()
+  const { top, bottom } = useTabInsets()
   return (
-    <ScrollView style={{ backgroundColor: tema.cielo }} contentContainerStyle={{ flexGrow: 1 }}>
-      <View style={[estilos.ancho, { paddingTop: arriba, paddingBottom: 48 }]}>
-        <Texto v="gigante">{titulo}</Texto>
+    <ScrollView style={{ backgroundColor: theme.sky }} contentContainerStyle={{ flexGrow: 1 }}>
+      <View style={[styles.width, { paddingTop: top, paddingBottom: 48 }]}>
+        <AppText v="display">{title}</AppText>
       </View>
-      <View style={{ flexGrow: 1, backgroundColor: tema.fondo }}>
-        <Loma color={tema.fondo} />
-        <View style={[estilos.ancho, estilos.contenido, { paddingBottom: abajo + 32 }]}>
+      <View style={{ flexGrow: 1, backgroundColor: theme.background }}>
+        <Hill color={theme.background} />
+        <View style={[styles.width, styles.content, { paddingBottom: bottom + 32 }]}>
           {children}
         </View>
-        <Fondo color={tema.fondo} />
+        <Backdrop color={theme.background} />
       </View>
     </ScrollView>
-  );
+  )
 }
 
-/** Pantalla con encabezado de navegación. `portada` va de borde a borde, encima del contenido. */
-export function Hoja({
+/** Screen with a navigation header. `cover` goes edge to edge, above the content. */
+export function Sheet({
   children,
-  portada,
+  cover,
   color,
 }: {
-  children: ReactNode;
-  portada?: ReactNode;
-  color?: string;
+  children: ReactNode
+  cover?: ReactNode
+  color?: string
 }) {
-  const tema = useTema();
-  const { bottom } = useSafeAreaInsets();
-  const lista = (
+  const theme = useTheme()
+  const { bottom } = useSafeAreaInsets()
+  const scroll = (
     <ScrollView
-      style={{ backgroundColor: color ?? tema.fondo }}
+      style={{ backgroundColor: color ?? theme.background }}
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ flexGrow: 1 }}>
-      {portada}
-      <View style={{ flexGrow: 1, backgroundColor: tema.fondo }}>
-        {portada ? <Loma color={tema.fondo} forma={1} /> : null}
-        <View style={[estilos.ancho, estilos.contenido, { paddingBottom: bottom + 32 }]}>
+      {cover}
+      <View style={{ flexGrow: 1, backgroundColor: theme.background }}>
+        {cover ? <Hill color={theme.background} shape={1} /> : null}
+        <View style={[styles.width, styles.content, { paddingBottom: bottom + 32 }]}>
           {children}
         </View>
-        <Fondo color={tema.fondo} />
+        <Backdrop color={theme.background} />
       </View>
     </ScrollView>
-  );
-  // En iPhone la lista va en la raíz: así el sistema la acomoda con el encabezado y el teclado.
-  if (Platform.OS !== 'android') return lista;
+  )
+  // On iPhone the list must be the root, so the system fits it to the header and the keyboard.
+  if (Platform.OS !== 'android') return scroll
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: tema.fondo }} behavior="height">
-      {lista}
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.background }} behavior="height">
+      {scroll}
     </KeyboardAvoidingView>
-  );
+  )
 }
 
-/** El primario se hunde al tocarlo: se siente aunque el sol no deje ver bien la pantalla. */
-export function Boton({
-  titulo,
+/** The primary one sinks when tapped: it can be felt even when the sun hides the screen. */
+export function Button({
+  title,
   onPress,
-  tipo = 'primario',
+  type = 'primary',
   disabled = false,
   flex,
 }: {
-  titulo: string;
-  onPress: () => void;
-  /** `velo`: secundario sobre el cielo, una parcela o la tierra. */
-  tipo?: 'primario' | 'secundario' | 'velo' | 'peligro';
-  disabled?: boolean;
-  flex?: number;
+  title: string
+  onPress: () => void
+  /** `veil`: secondary button over the sky, a parcel or the soil. */
+  type?: 'primary' | 'secondary' | 'veil' | 'danger'
+  disabled?: boolean
+  flex?: number
 }) {
-  const tema = useTema();
-  const fondo = {
-    primario: tema.accion,
-    secundario: tema.relleno,
-    velo: tema.velo,
-    peligro: 'transparent',
-  }[tipo];
-  const color = { primario: tema.sobreAccion, secundario: tema.tinta, velo: tema.tinta, peligro: tema.peligro }[tipo];
+  const theme = useTheme()
+  const background = {
+    primary: theme.action,
+    secondary: theme.fill,
+    veil: theme.veil,
+    danger: 'transparent',
+  }[type]
+  const color = {
+    primary: theme.onAction,
+    secondary: theme.ink,
+    veil: theme.ink,
+    danger: theme.danger,
+  }[type]
   return (
     <Pressable
       accessibilityRole="button"
@@ -139,254 +144,250 @@ export function Boton({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
-        estilos.boton,
+        styles.button,
         flex !== undefined && { flex },
-        { backgroundColor: fondo },
-        tipo === 'primario' && [estilos.relieve, { borderBottomColor: tema.accionBorde }],
-        pressed && (tipo === 'primario' ? estilos.hundido : { opacity: 0.6 }),
+        { backgroundColor: background },
+        type === 'primary' && [styles.raised, { borderBottomColor: theme.actionBorder }],
+        pressed && (type === 'primary' ? styles.sunken : { opacity: 0.6 }),
         disabled && { opacity: 0.5 },
       ]}>
-      <Text style={[estilos.botonTexto, { color }]}>{titulo}</Text>
+      <Text style={[styles.buttonText, { color }]}>{title}</Text>
     </Pressable>
-  );
+  )
 }
 
-/** Dos botones lado a lado. */
-export function Fila({ children }: { children: ReactNode }) {
-  return <View style={estilos.fila}>{children}</View>;
+/** Two buttons side by side. */
+export function Row({ children }: { children: ReactNode }) {
+  return <View style={styles.row}>{children}</View>
 }
 
-export function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string, children: ReactNode }) {
   return (
     <View style={{ gap: 12 }}>
-      <Texto v="subtitulo">{titulo}</Texto>
+      <AppText v="subtitle">{title}</AppText>
       {children}
     </View>
-  );
+  )
 }
 
-/** Filas separadas por una línea, sin caja alrededor. */
-export function Renglon({
+/** Rows separated by a line, without a box around them. */
+export function LedgerRow({
   children,
-  primero = false,
+  first = false,
   onPress,
-  etiqueta,
+  label,
 }: {
-  children: ReactNode;
-  primero?: boolean;
-  onPress?: () => void;
-  etiqueta?: string;
+  children: ReactNode
+  first?: boolean
+  onPress?: () => void
+  label?: string
 }) {
-  const tema = useTema();
-  const estilo: StyleProp<ViewStyle> = [
-    estilos.renglon,
-    !primero && { borderTopWidth: 1, borderTopColor: tema.linea },
-  ];
-  if (!onPress) return <View style={estilo}>{children}</View>;
+  const theme = useTheme()
+  const buttonStyle: StyleProp<ViewStyle> = [
+    styles.ledgerRow,
+    !first && { borderTopWidth: 1, borderTopColor: theme.line },
+  ]
+  if (!onPress) return <View style={buttonStyle}>{children}</View>
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={etiqueta}
+      accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => [estilo, pressed && { opacity: 0.55 }]}>
+      style={({ pressed }) => [buttonStyle, pressed && { opacity: 0.55 }]}>
       {children}
     </Pressable>
-  );
+  )
 }
 
-export function Etiqueta({ texto, children }: { texto: string; children: ReactNode }) {
+export function Label({ text, children }: { text: string, children: ReactNode }) {
   return (
     <View style={{ gap: 8 }}>
-      <Texto v="fuerte">{texto}</Texto>
+      <AppText v="strong">{text}</AppText>
       {children}
     </View>
-  );
+  )
 }
 
-/** Renglón de cuentas: nombre a la izquierda y valor a la derecha, como en el cuaderno. */
-export function Cuenta({
-  nombre,
-  valor,
+/** Accounts row: name on the left and amount on the right, like in a notebook. */
+export function Ledger({
+  name,
+  value,
   total = false,
 }: {
-  nombre: string;
-  valor: string;
-  total?: boolean;
+  name: string
+  value: string
+  total?: boolean
 }) {
   return (
-    <View style={estilos.cuenta}>
-      <Texto v={total ? 'fuerte' : 'cuerpo'}>{nombre}</Texto>
-      <Texto v={total ? 'subtitulo' : 'fuerte'} accessibilityRole="text">
-        {valor}
-      </Texto>
+    <View style={styles.ledger}>
+      <AppText v={total ? 'strong' : 'body'}>{name}</AppText>
+      <AppText v={total ? 'subtitle' : 'strong'} accessibilityRole="text">
+        {value}
+      </AppText>
     </View>
-  );
+  )
 }
 
-export function Campo({
-  etiqueta,
-  ayuda,
+export function Field({
+  label,
+  help,
   style,
-  ...resto
-}: TextInputProps & { etiqueta: string; ayuda?: string }) {
-  const tema = useTema();
-  const [activo, setActivo] = useState(false);
+  ...rest
+}: TextInputProps & { label: string, help?: string }) {
+  const theme = useTheme()
+  const [active, setActive] = useState(false)
   return (
-    <Etiqueta texto={etiqueta}>
+    <Label text={label}>
       <TextInput
-        accessibilityLabel={etiqueta}
-        placeholderTextColor={tema.suave}
-        selectionColor={tema.hoja}
-        onFocus={() => setActivo(true)}
-        onBlur={() => setActivo(false)}
+        accessibilityLabel={label}
+        placeholderTextColor={theme.muted}
+        selectionColor={theme.leaf}
+        onFocus={() => setActive(true)}
+        onBlur={() => setActive(false)}
         style={[
-          estilos.campo,
+          styles.field,
           {
-            color: tema.tinta,
-            backgroundColor: tema.relleno,
-            borderBottomColor: activo ? tema.accionBorde : tema.suave,
+            color: theme.ink,
+            backgroundColor: theme.fill,
+            borderBottomColor: active ? theme.actionBorder : theme.muted,
           },
-          resto.multiline && { minHeight: 96, textAlignVertical: 'top' },
+          rest.multiline && { minHeight: 96, textAlignVertical: 'top' },
           style,
         ]}
-        {...resto}
+        {...rest}
       />
-      {ayuda ? <Texto v="suave">{ayuda}</Texto> : null}
-    </Etiqueta>
-  );
+      {help ? <AppText v="muted">{help}</AppText> : null}
+    </Label>
+  )
 }
 
-export function Opciones<T extends string>({
-  opciones,
-  valor,
-  onCambio,
+export function Options<T extends string>({
+  options,
+  value,
+  onChange,
 }: {
-  opciones: readonly { id: T; nombre: string }[];
-  valor: T | null;
-  onCambio: (id: T) => void;
+  options: readonly { id: T, name: string }[]
+  value: T | null
+  onChange: (id: T) => void
 }) {
-  const tema = useTema();
+  const theme = useTheme()
   return (
-    <View accessibilityRole="radiogroup" style={estilos.opciones}>
-      {opciones.map((o) => {
-        const elegida = o.id === valor;
+    <View accessibilityRole="radiogroup" style={styles.options}>
+      {options.map((o) => {
+        const selected = o.id === value
         return (
           <Pressable
             key={o.id}
             accessibilityRole="radio"
-            accessibilityState={{ checked: elegida }}
-            aria-checked={elegida}
-            onPress={() => onCambio(o.id)}
-            style={[estilos.opcion, { backgroundColor: elegida ? tema.tinta : tema.relleno }]}>
-            <Text style={[estilos.opcionTexto, { color: elegida ? tema.fondo : tema.tinta }]}>
-              {o.nombre}
+            accessibilityState={{ checked: selected }}
+            aria-checked={selected}
+            onPress={() => onChange(o.id)}
+            style={[styles.option, { backgroundColor: selected ? theme.ink : theme.fill }]}>
+            <Text style={[styles.optionText, { color: selected ? theme.background : theme.ink }]}>
+              {o.name}
             </Text>
           </Pressable>
-        );
+        )
       })}
     </View>
-  );
+  )
 }
 
-/** Cuadrícula de tres columnas para elegir por el dibujo. */
-export function Mosaico<T extends string>({
-  opciones,
-  valor,
-  onCambio,
+/** Three-column grid to choose by the drawing. */
+export function TileGrid<T extends string>({
+  options,
+  value,
+  onChange,
 }: {
-  opciones: readonly { id: T; nombre: string; icono: ReactNode; color?: string }[];
-  valor: T | null;
-  onCambio: (id: T) => void;
+  options: readonly { id: T, name: string, icon: ReactNode, color?: string }[]
+  value: T | null
+  onChange: (id: T) => void
 }) {
-  const tema = useTema();
+  const theme = useTheme()
   return (
-    <View accessibilityRole="radiogroup" style={estilos.mosaico}>
-      {opciones.map((o) => {
-        const elegida = o.id === valor;
-        const fondo = o.color ?? (elegida ? tema.tinta : tema.relleno);
+    <View accessibilityRole="radiogroup" style={styles.tileGrid}>
+      {options.map((o) => {
+        const selected = o.id === value
+        const background = o.color ?? (selected ? theme.ink : theme.fill)
         return (
-          <View key={o.id} style={estilos.celda}>
+          <View key={o.id} style={styles.cell}>
             <Pressable
               accessibilityRole="radio"
-              accessibilityState={{ checked: elegida }}
-              aria-checked={elegida}
-              onPress={() => onCambio(o.id)}
+              accessibilityState={{ checked: selected }}
+              aria-checked={selected}
+              onPress={() => onChange(o.id)}
               style={({ pressed }) => [
-                estilos.pieza,
-                { backgroundColor: fondo, borderColor: elegida ? tema.tinta : fondo },
+                styles.tile,
+                { backgroundColor: background, borderColor: selected ? theme.ink : background },
                 pressed && { opacity: 0.6 },
               ]}>
-              {o.icono}
+              {o.icon}
               <Text
-                // Una sola palabra no se parte: se encoge hasta caber.
-                numberOfLines={o.nombre.includes(' ') ? 2 : 1}
+                // A single word does not wrap: it shrinks until it fits.
+                numberOfLines={o.name.includes(' ') ? 2 : 1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.7}
                 maxFontSizeMultiplier={1.25}
                 style={[
-                  estilos.piezaTexto,
-                  { color: elegida && !o.color ? tema.fondo : tema.tinta },
+                  styles.tileText,
+                  { color: selected && !o.color ? theme.background : theme.ink },
                 ]}>
-                {o.nombre}
+                {o.name}
               </Text>
             </Pressable>
           </View>
-        );
+        )
       })}
     </View>
-  );
+  )
 }
 
-export function Casilla({
-  texto,
-  detalle,
-  marcada,
+export function Checkbox({
+  text,
+  detail,
+  checked,
   disabled = false,
-  onCambio,
+  onChange,
 }: {
-  texto: string;
-  detalle?: string;
-  marcada: boolean;
-  disabled?: boolean;
-  onCambio: (marcada: boolean) => void;
+  text: string
+  detail?: string
+  checked: boolean
+  disabled?: boolean
+  onChange: (checked: boolean) => void
 }) {
-  const tema = useTema();
+  const theme = useTheme()
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityLabel={detalle ? `${texto}, ${detalle}` : texto}
-      accessibilityState={{ checked: marcada, disabled }}
-      aria-checked={marcada}
+      accessibilityLabel={detail ? `${text}, ${detail}` : text}
+      accessibilityState={{ checked, disabled }}
+      aria-checked={checked}
       disabled={disabled}
-      onPress={() => onCambio(!marcada)}
-      style={[estilos.casilla, disabled && { opacity: 0.55 }]}>
+      onPress={() => onChange(!checked)}
+      style={[styles.checkbox, disabled && { opacity: 0.55 }]}>
       <View
-        style={[
-          estilos.cuadro,
-          { borderColor: tema.tinta },
-          marcada && { backgroundColor: tema.tinta },
-        ]}>
-        {marcada ? <Simbolo nombre="hecho" color={tema.fondo} tamano={20} /> : null}
+        style={[styles.box, { borderColor: theme.ink }, checked && { backgroundColor: theme.ink }]}>
+        {checked ? <Glyph name="done" color={theme.background} size={20} /> : null}
       </View>
       <View style={{ flex: 1 }}>
-        <Texto>{texto}</Texto>
-        {detalle ? <Texto v="suave">{detalle}</Texto> : null}
+        <AppText>{text}</AppText>
+        {detail ? <AppText v="muted">{detail}</AppText> : null}
       </View>
     </Pressable>
-  );
+  )
 }
 
-const estilos = StyleSheet.create({
-  gigante: { fontFamily: letra.titulo, fontSize: 38, lineHeight: 43 },
-  titulo: { fontFamily: letra.titulo, fontSize: 29, lineHeight: 35 },
-  subtitulo: { fontFamily: letra.titulo, fontSize: 23, lineHeight: 29 },
-  cuerpo: { fontFamily: letra.texto, fontSize: 17, lineHeight: 24 },
-  fuerte: { fontFamily: letra.fuerte, fontSize: 17, lineHeight: 24 },
-  suave: { fontFamily: letra.texto, fontSize: 15.5, lineHeight: 22 },
-  pie: { fontFamily: letra.fuerte, fontSize: 15.5, lineHeight: 22 },
-  ancho: { paddingHorizontal: 20, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  contenido: { paddingTop: 16, paddingBottom: 32, gap: 28 },
-  boton: {
+const styles = StyleSheet.create({
+  display: { fontFamily: fonts.title, fontSize: 38, lineHeight: 43 },
+  title: { fontFamily: fonts.title, fontSize: 29, lineHeight: 35 },
+  subtitle: { fontFamily: fonts.title, fontSize: 23, lineHeight: 29 },
+  body: { fontFamily: fonts.text, fontSize: 17, lineHeight: 24 },
+  strong: { fontFamily: fonts.strong, fontSize: 17, lineHeight: 24 },
+  muted: { fontFamily: fonts.text, fontSize: 15.5, lineHeight: 22 },
+  caption: { fontFamily: fonts.strong, fontSize: 15.5, lineHeight: 22 },
+  width: { paddingHorizontal: 20, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  content: { paddingTop: 16, paddingBottom: 32, gap: 28 },
+  button: {
     minHeight: 56,
     borderRadius: 14,
     paddingHorizontal: 10,
@@ -394,33 +395,33 @@ const estilos = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  relieve: { minHeight: 60, borderBottomWidth: 4 },
-  hundido: { borderBottomWidth: 0, minHeight: 56, marginTop: 4 },
-  botonTexto: { fontFamily: letra.fuerte, fontSize: 18, lineHeight: 23, textAlign: 'center' },
-  fila: { flexDirection: 'row', gap: 12 },
-  renglon: { paddingVertical: 14 },
-  cuenta: {
+  raised: { minHeight: 60, borderBottomWidth: 4 },
+  sunken: { borderBottomWidth: 0, minHeight: 56, marginTop: 4 },
+  buttonText: { fontFamily: fonts.strong, fontSize: 18, lineHeight: 23, textAlign: 'center' },
+  row: { flexDirection: 'row', gap: 12 },
+  ledgerRow: { paddingVertical: 14 },
+  ledger: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     columnGap: 12,
   },
-  campo: {
+  field: {
     minHeight: 56,
     borderTopLeftRadius: 10,
     borderTopRightRadius: 10,
     borderBottomWidth: 3,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontFamily: letra.texto,
+    fontFamily: fonts.text,
     fontSize: 19,
   },
-  opciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  opcion: { minHeight: 48, borderRadius: 10, paddingHorizontal: 16, justifyContent: 'center' },
-  opcionTexto: { fontFamily: letra.fuerte, fontSize: 17 },
-  mosaico: { flexDirection: 'row', flexWrap: 'wrap', margin: -4 },
-  celda: { width: `${100 / 3}%`, padding: 4 },
-  pieza: {
+  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  option: { minHeight: 48, borderRadius: 10, paddingHorizontal: 16, justifyContent: 'center' },
+  optionText: { fontFamily: fonts.strong, fontSize: 17 },
+  tileGrid: { flexDirection: 'row', flexWrap: 'wrap', margin: -4 },
+  cell: { width: `${100 / 3}%`, padding: 4 },
+  tile: {
     flexGrow: 1,
     borderRadius: 14,
     borderWidth: 3,
@@ -431,9 +432,15 @@ const estilos = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  piezaTexto: { fontFamily: letra.fuerte, fontSize: 16, lineHeight: 19, textAlign: 'center' },
-  casilla: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56, paddingVertical: 4 },
-  cuadro: {
+  tileText: { fontFamily: fonts.strong, fontSize: 16, lineHeight: 19, textAlign: 'center' },
+  checkbox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    minHeight: 56,
+    paddingVertical: 4,
+  },
+  box: {
     width: 30,
     height: 30,
     borderRadius: 8,
@@ -441,4 +448,4 @@ const estilos = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-});
+})

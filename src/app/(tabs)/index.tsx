@@ -1,247 +1,239 @@
-import { useRouter } from 'expo-router';
-import type { SQLiteDatabase } from 'expo-sqlite';
-import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router'
+import type { SQLiteDatabase } from 'expo-sqlite'
+import type { ReactNode } from 'react'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 
-import { cuandoToca, Diario, FilaTarea } from '@/components/filas';
-import { Fondo, Loma } from '@/components/loma';
-import { Parcela } from '@/components/parcela';
-import { TierraLista } from '@/components/surco';
-import { Boton, Fila, Seccion, Texto, useEspacios } from '@/components/ui';
+import { TilledSoil } from '@/components/furrow'
+import { Backdrop, Hill } from '@/components/hill'
+import { Parcel } from '@/components/parcel'
+import { dueLabel, Journal, TaskRow } from '@/components/rows'
+import { AppText, Button, Row, Section, useTabInsets } from '@/components/ui'
 import {
-  leerAjuste,
-  leerPronostico,
-  listarActividades,
-  listarLluvias,
-  listarLotes,
-  listarSiembras,
-  listarTareas,
-  type TareaResumen,
-} from '@/db/repositorio';
-import { useConsulta } from '@/hooks/use-consulta';
+  listActivities,
+  listPlantings,
+  listPlots,
+  listRainReadings,
+  listTasks,
+  readForecast,
+  readSetting,
+  type TaskSummary,
+} from '@/db/repository'
+import { useQuery } from '@/hooks/use-query'
+import { describeRain } from '@/lib/forecast'
 import {
-  aFechaISO,
-  diasEntre,
-  fechaCorta,
-  fechaLarga,
-  FIJO,
-  numero,
-  sumarDias,
-} from '@/lib/formato';
-import { describirLluvia } from '@/lib/pronostico';
-import { useTema } from '@/lib/tema';
+  addDays,
+  daysBetween,
+  formatNumber,
+  longDate,
+  NBSP,
+  shortDate,
+  toISODate,
+} from '@/lib/format'
+import { useTheme } from '@/lib/theme'
 
-const cargar = async (db: SQLiteDatabase) => ({
-  lotes: await listarLotes(db),
-  activas: (await listarSiembras(db)).filter((s) => !s.fecha_fin),
-  recientes: await listarActividades(db, { limite: 8 }),
-  tareas: await listarTareas(db),
-  ultimaCopia: await leerAjuste(db, 'ultima_copia'),
-  pronostico: await leerPronostico(db),
-  medida: (await listarLluvias(db, { limite: 1 }))[0],
-});
+const load = async (db: SQLiteDatabase) => ({
+  plots: await listPlots(db),
+  active: (await listPlantings(db)).filter((planting) => !planting.ended_on),
+  recent: await listActivities(db, { limit: 8 }),
+  tasks: await listTasks(db),
+  lastBackup: await readSetting(db, 'last_backup'),
+  forecast: await readForecast(db),
+  reading: (await listRainReadings(db, { limit: 1 }))[0],
+})
 
-/** La pantalla es el campo: cielo con lo que toca hoy, las siembras como parcelas y el suelo. */
-export default function Inicio() {
-  const router = useRouter();
-  const tema = useTema();
-  const { arriba, abajo } = useEspacios();
-  const { datos } = useConsulta(cargar);
-  if (!datos) return <View style={{ flex: 1, backgroundColor: tema.cielo }} />;
+/** The screen is the field: a sky with what is due today, the plantings as parcels, and the ground. */
+export default function HomeScreen() {
+  const router = useRouter()
+  const theme = useTheme()
+  const { top, bottom } = useTabInsets()
+  const { data } = useQuery(load)
+  if (!data) return <View style={{ flex: 1, backgroundColor: theme.sky }} />
 
-  const { lotes, activas, recientes, tareas, ultimaCopia, pronostico, medida } = datos;
-  const hoy = aFechaISO(new Date());
-  const [primera, ...otras] = tareas.filter((t) => t.fecha <= hoy);
-  const siguientes = tareas.filter((t) => t.fecha > hoy);
-  const semana = siguientes.filter((t) => t.fecha <= sumarDias(hoy, 7));
-  const faltaCopia = recientes.length >= 5 && (!ultimaCopia || diasEntre(ultimaCopia, hoy) > 14);
-  const haySiembras = activas.length > 0;
-  const haySuelo = semana.length > 0 || faltaCopia || recientes.length > 0;
-  const registrar = () => router.push('/actividad');
-  const lluviaHoy = pronostico?.dias.find((d) => d.fecha === hoy);
+  const { plots, active, recent, tasks, lastBackup, forecast, reading } = data
+  const today = toISODate(new Date())
+  const [first, ...others] = tasks.filter((task) => task.date <= today)
+  const upcoming = tasks.filter((task) => task.date > today)
+  const week = upcoming.filter((task) => task.date <= addDays(today, 7))
+  const backupMissing = recent.length >= 5 && (!lastBackup || daysBetween(lastBackup, today) > 14)
+  const hasPlantings = active.length > 0
+  const hasGround = week.length > 0 || backupMissing || recent.length > 0
+  const logActivity = () => router.push('/activity')
+  const rainToday = forecast?.days.find((day) => day.date === today)
 
   return (
-    <ScrollView style={{ backgroundColor: tema.cielo }} contentContainerStyle={{ flexGrow: 1 }}>
-      <View style={[estilos.cielo, { paddingTop: arriba }]}>
+    <ScrollView style={{ backgroundColor: theme.sky }} contentContainerStyle={{ flexGrow: 1 }}>
+      <View style={[styles.sky, { paddingTop: top }]}>
         <View style={{ gap: 2 }}>
-          <View style={estilos.fecha}>
-            <Texto v="fuerte">{fechaLarga(hoy)}</Texto>
-            {lotes.length > 0 ? (
+          <View style={styles.date}>
+            <AppText v="strong">{longDate(today)}</AppText>
+            {plots.length > 0 ? (
               <Pressable
                 accessibilityRole="button"
                 hitSlop={6}
-                onPress={() => router.push('/lluvia')}
+                onPress={() => router.push('/rain')}
                 style={({ pressed }) => [
-                  estilos.anotar,
-                  { backgroundColor: tema.velo },
+                  styles.record,
+                  { backgroundColor: theme.veil },
                   pressed && { opacity: 0.6 },
                 ]}>
-                <Texto v="pie">Anotar lluvia</Texto>
+                <AppText v="caption">Anotar lluvia</AppText>
               </Pressable>
             ) : null}
           </View>
-          {lluviaHoy ? (
-            <Texto>Pronóstico: {describirLluvia(lluviaHoy).toLowerCase()}.</Texto>
+          {rainToday ? (
+            <AppText>Pronóstico: {describeRain(rainToday).toLowerCase()}.</AppText>
           ) : null}
-          {medida?.fecha === hoy ? (
-            <Texto>
-              Hoy mediste {numero(medida.mm)}
-              {FIJO}mm en {medida.lote_nombre}.
-            </Texto>
+          {reading?.date === today ? (
+            <AppText>
+              Hoy mediste {formatNumber(reading.mm)}
+              {NBSP}mm en {reading.plot_name}.
+            </AppText>
           ) : null}
         </View>
-        {lotes.length === 0 ? (
-          <Saludo
-            titulo="Empieza por tu tierra"
-            texto="Un lote es el pedazo de tierra donde siembras. Todo se guarda en este teléfono y funciona sin internet.">
-            <Boton titulo="Crear mi primer lote" onPress={() => router.push('/lote-form')} />
-          </Saludo>
-        ) : !haySiembras ? (
-          <Saludo
-            titulo="La tierra está lista"
-            texto="Registra qué sembraste para seguirlo día a día.">
-            <Boton titulo="Registrar una siembra" onPress={() => router.push('/siembra-form')} />
-          </Saludo>
-        ) : primera ? (
+        {plots.length === 0 ? (
+          <Greeting
+            title="Empieza por tu tierra"
+            text="Un lote es el pedazo de tierra donde siembras. Todo se guarda en este teléfono y funciona sin internet.">
+            <Button title="Crear mi primer lote" onPress={() => router.push('/plot-form')} />
+          </Greeting>
+        ) : !hasPlantings ? (
+          <Greeting
+            title="La tierra está lista"
+            text="Registra qué sembraste para seguirlo día a día.">
+            <Button title="Registrar una siembra" onPress={() => router.push('/planting-form')} />
+          </Greeting>
+        ) : first ? (
           <>
-            <TareaDeHoy tarea={primera} hoy={hoy} />
-            <Fila>
-              <Boton
+            <TodayTask task={first} today={today} />
+            <Row>
+              <Button
                 flex={3}
-                titulo="Ya lo hice"
-                onPress={() =>
-                  router.push({ pathname: '/actividad', params: { tareaId: primera.id } })
-                }
+                title="Ya lo hice"
+                onPress={() => router.push({ pathname: '/activity', params: { taskId: first.id } })}
               />
-              <Boton flex={5} tipo="velo" titulo="Registrar actividad" onPress={registrar} />
-            </Fila>
-            {otras.length > 0 ? (
+              <Button flex={5} type="veil" title="Registrar actividad" onPress={logActivity} />
+            </Row>
+            {others.length > 0 ? (
               <View>
-                <Texto v="fuerte">También toca</Texto>
-                {otras.map((t, i) => (
-                  <FilaTarea key={t.id} tarea={t} conSiembra primero={i === 0} />
+                <AppText v="strong">También toca</AppText>
+                {others.map((task, i) => (
+                  <TaskRow key={task.id} task={task} showPlanting first={i === 0} />
                 ))}
               </View>
             ) : null}
           </>
         ) : (
-          <Saludo
-            titulo="Hoy no toca nada"
-            texto={
-              siguientes[0]
-                ? `Lo próximo: ${siguientes[0].titulo}, ${fechaCorta(siguientes[0].fecha, hoy).toLowerCase()}.`
+          <Greeting
+            title="Hoy no toca nada"
+            text={
+              upcoming[0]
+                ? `Lo próximo: ${upcoming[0].title}, ${shortDate(upcoming[0].date, today).toLowerCase()}.`
                 : 'Anota lo que hagas, o crea un recordatorio desde la siembra.'
             }>
-            <Boton titulo="Registrar actividad" onPress={registrar} />
-          </Saludo>
+            <Button title="Registrar actividad" onPress={logActivity} />
+          </Greeting>
         )}
       </View>
-      {haySiembras ? (
-        activas.map((s, i) => <Parcela key={s.id} siembra={s} tareas={tareas} orden={i} />)
+      {hasPlantings ? (
+        active.map((planting, i) => (
+          <Parcel key={planting.id} planting={planting} tasks={tasks} order={i} />
+        ))
       ) : (
         <View style={{ marginTop: 'auto' }}>
-          <TierraLista />
+          <TilledSoil />
           <View
-            style={{ height: haySuelo ? 70 : 150, marginTop: -6, backgroundColor: tema.tierra }}
+            style={{ height: hasGround ? 70 : 150, marginTop: -6, backgroundColor: theme.soil }}
           />
         </View>
       )}
-      {haySuelo ? (
-        <View style={{ flexGrow: 1, backgroundColor: tema.fondo }}>
-          <Loma color={tema.fondo} forma={activas.length} />
-          <View style={[estilos.suelo, { paddingBottom: abajo + 40 }]}>
-            {semana.length > 0 ? (
-              <Seccion titulo="Próximos 7 días">
+      {hasGround ? (
+        <View style={{ flexGrow: 1, backgroundColor: theme.background }}>
+          <Hill color={theme.background} shape={active.length} />
+          <View style={[styles.ground, { paddingBottom: bottom + 40 }]}>
+            {week.length > 0 ? (
+              <Section title="Próximos 7 días">
                 <View>
-                  {semana.map((t, i) => (
-                    <FilaTarea key={t.id} tarea={t} conSiembra primero={i === 0} />
+                  {week.map((task, i) => (
+                    <TaskRow key={task.id} task={task} showPlanting first={i === 0} />
                   ))}
                 </View>
-              </Seccion>
+              </Section>
             ) : null}
-            {faltaCopia ? (
-              <Seccion titulo="Guarda una copia">
-                <Texto>
-                  {ultimaCopia
+            {backupMissing ? (
+              <Section title="Guarda una copia">
+                <AppText>
+                  {lastBackup
                     ? 'Hace más de dos semanas que no guardas una copia de tus datos.'
                     : 'Ya tienes varios registros y ninguna copia. Si pierdes el teléfono, se pierden.'}
-                </Texto>
-                <Boton
-                  tipo="secundario"
-                  titulo="Ir a copia de seguridad"
-                  onPress={() => router.push('/mas')}
+                </AppText>
+                <Button
+                  type="secondary"
+                  title="Ir a copia de seguridad"
+                  onPress={() => router.push('/more')}
                 />
-              </Seccion>
+              </Section>
             ) : null}
-            {recientes.length > 0 ? (
-              <Seccion titulo="Lo último que hiciste">
-                <Diario actividades={recientes} conSiembra />
-              </Seccion>
+            {recent.length > 0 ? (
+              <Section title="Lo último que hiciste">
+                <Journal activities={recent} showPlanting />
+              </Section>
             ) : null}
           </View>
-          <Fondo color={tema.fondo} />
+          <Backdrop color={theme.background} />
         </View>
       ) : (
-        // Sin nada más que mostrar, la tierra llega hasta abajo.
+        // With nothing else to show, the soil reaches the bottom.
         <View
           style={{
-            flexGrow: haySiembras ? 1 : 0,
-            minHeight: haySiembras ? abajo : 0,
-            backgroundColor: tema.tierra,
+            flexGrow: hasPlantings ? 1 : 0,
+            minHeight: hasPlantings ? bottom : 0,
+            backgroundColor: theme.soil,
           }}>
-          <Fondo color={tema.tierra} />
+          <Backdrop color={theme.soil} />
         </View>
       )}
     </ScrollView>
-  );
+  )
 }
 
-function Saludo({
-  titulo,
-  texto,
-  children,
-}: {
-  titulo: string;
-  texto: string;
-  children: ReactNode;
-}) {
+function Greeting({ title, text, children }: { title: string, text: string, children: ReactNode }) {
   return (
     <>
       <View style={{ gap: 8 }}>
-        <Texto v="gigante">{titulo}</Texto>
-        <Texto>{texto}</Texto>
+        <AppText v="display">{title}</AppText>
+        <AppText>{text}</AppText>
       </View>
       {children}
     </>
-  );
+  )
 }
 
-/** Lo más urgente es el titular. Tocarlo abre el recordatorio para cambiarlo. */
-function TareaDeHoy({ tarea: t, hoy }: { tarea: TareaResumen; hoy: string }) {
-  const router = useRouter();
-  const tema = useTema();
-  const atrasada = t.fecha < hoy;
+/** The most urgent task is the headline. Tapping it opens the reminder to change it. */
+function TodayTask({ task, today }: { task: TaskSummary, today: string }) {
+  const router = useRouter()
+  const theme = useTheme()
+  const overdue = task.date < today
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityHint="Abre el recordatorio"
-      onPress={() => router.push({ pathname: '/tarea', params: { id: t.id } })}
+      onPress={() => router.push({ pathname: '/task', params: { id: task.id } })}
       style={({ pressed }) => [{ gap: 8 }, pressed && { opacity: 0.55 }]}>
-      <Texto v="gigante">{t.titulo}</Texto>
-      <Texto>
-        {t.cultivo} en {t.lote_nombre}
-      </Texto>
-      {atrasada ? (
-        <Texto v="fuerte" style={{ color: tema.peligro }}>
-          {cuandoToca(t, hoy)}
-        </Texto>
+      <AppText v="display">{task.title}</AppText>
+      <AppText>
+        {task.crop} en {task.plot_name}
+      </AppText>
+      {overdue ? (
+        <AppText v="strong" style={{ color: theme.danger }}>
+          {dueLabel(task, today)}
+        </AppText>
       ) : null}
     </Pressable>
-  );
+  )
 }
 
-const estilos = StyleSheet.create({
-  cielo: {
+const styles = StyleSheet.create({
+  sky: {
     paddingHorizontal: 20,
     paddingBottom: 52,
     gap: 18,
@@ -249,15 +241,15 @@ const estilos = StyleSheet.create({
     maxWidth: 640,
     alignSelf: 'center',
   },
-  fecha: {
+  date: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  anotar: { minHeight: 44, borderRadius: 12, paddingHorizontal: 14, justifyContent: 'center' },
-  suelo: {
+  record: { minHeight: 44, borderRadius: 12, paddingHorizontal: 14, justifyContent: 'center' },
+  ground: {
     paddingHorizontal: 20,
     paddingTop: 16,
     gap: 32,
@@ -265,4 +257,4 @@ const estilos = StyleSheet.create({
     maxWidth: 640,
     alignSelf: 'center',
   },
-});
+})

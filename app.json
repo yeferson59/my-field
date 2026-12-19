@@ -36,7 +36,7 @@
           "imageWidth": 140,
           "dark": {
             "backgroundColor": "#12345A",
-            "image": "./assets/images/splash-icon-noche.png"
+            "image": "./assets/images/splash-icon-night.png"
           }
         }
       ],

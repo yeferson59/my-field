@@ -1,0 +1,170 @@
+import { Stack, useRouter } from 'expo-router'
+import type { SQLiteDatabase } from 'expo-sqlite'
+import { useState } from 'react'
+import { StyleSheet, View } from 'react-native'
+
+import { ActivityIcon, CropSwatch } from '@/components/icon'
+import { AppText, Ledger, LedgerRow, Options, Section, Sheet } from '@/components/ui'
+import { listHarvested, listPlantings, listPlots, listTransactions } from '@/db/repository'
+import { useQuery } from '@/hooks/use-query'
+import { compareHarvests, summarizeAccounts, type Result } from '@/lib/accounts'
+import { activityTypeFor } from '@/lib/catalog'
+import { formatMoney, formatNumber, NBSP, plainDate } from '@/lib/format'
+import { useTheme } from '@/lib/theme'
+
+const ALL = 'all'
+
+const load = async (db: SQLiteDatabase) => ({
+  transactions: await listTransactions(db),
+  harvests: compareHarvests(await listPlantings(db), await listPlots(db), await listHarvested(db)),
+})
+
+export default function AccountsScreen() {
+  const theme = useTheme()
+  const { data } = useQuery(load)
+  const [selected, setSelected] = useState<string | null>(null)
+  const title = <Stack.Screen options={{ title: 'Cuentas' }} />
+  if (!data) return title
+
+  const { transactions, harvests } = data
+  const years = [...new Set(transactions.map((transaction) => transaction.year))].sort().reverse()
+  const year = selected ?? years[0]
+  const { spent, sold, expenses } = summarizeAccounts(transactions, year === ALL ? null : year)
+  const balance = sold - spent
+  return (
+    <>
+      {title}
+      <Sheet>
+        {transactions.length === 0 && harvests.length === 0 ? (
+          <AppText>
+            Aquí verás en qué se va la plata y qué siembra rinde más. Anota el costo de lo que
+            haces, lo que cosechas y lo que vendes.
+          </AppText>
+        ) : null}
+        {transactions.length > 0 ? (
+          <>
+            <Section title={year === ALL ? 'Todos los años' : `Año ${year}`}>
+              {years.length > 1 ? (
+                <Options
+                  options={[...years.map((a) => ({ id: a, name: a })), { id: ALL, name: 'Todos' }]}
+                  value={year}
+                  onChange={setSelected}
+                />
+              ) : null}
+              <View style={{ gap: 6 }}>
+                <Ledger name="Vendido" value={formatMoney(sold)} />
+                <Ledger name="Gastado" value={formatMoney(spent)} />
+                <View style={[styles.total, { borderTopColor: theme.ink }]}>
+                  <Ledger
+                    total
+                    name={balance >= 0 ? 'Ganancia' : 'Pérdida'}
+                    value={formatMoney(Math.abs(balance))}
+                  />
+                </View>
+              </View>
+            </Section>
+            {expenses.length > 0 ? (
+              <Section title="En qué gastaste">
+                <View style={{ gap: 14 }}>
+                  {expenses.map((g) => (
+                    <View key={g.type} style={styles.row}>
+                      <ActivityIcon type={g.type} />
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Ledger name={activityTypeFor(g.type).name} value={formatMoney(g.value)} />
+                        {expenses.length > 1 ? <Bar share={g.value / expenses[0].value} /> : null}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </Section>
+            ) : null}
+          </>
+        ) : null}
+        {harvests.length > 0 ? (
+          <Section title="Cosechas por cultivo">
+            {harvests.map((c) => (
+              <Group key={c.crop} crop={c.crop} results={c.results} />
+            ))}
+            <AppText v="muted">
+              Lo de cada hectárea sale del área de todo el lote. No se calcula si dos siembras
+              compartieron el lote o si le falta el área.
+            </AppText>
+          </Section>
+        ) : null}
+      </Sheet>
+    </>
+  )
+}
+
+const formatQuantity = ({ quantity, unit }: { quantity: number, unit: string | null }) =>
+  [formatNumber(quantity), unit].filter(Boolean).join(NBSP)
+
+function Group({ crop, results }: { crop: string, results: Result[] }) {
+  const router = useRouter()
+  // Bars only compare harvests measured in the same unit. The first one had the best yield.
+  const largest = results[0].perHectare
+  const comparable = results.filter((result) => largest && result.perHectare?.unit === largest.unit)
+  return (
+    <View>
+      <View style={styles.row}>
+        <CropSwatch crop={crop} size={44} />
+        <AppText v="strong">{crop}</AppText>
+      </View>
+      {results.map((result, i) => {
+        const { planting, harvested, perHectare } = result
+        const balance = planting.total_sales - planting.total_cost
+        return (
+          <LedgerRow
+            key={planting.id}
+            first={i === 0}
+            onPress={() =>
+              router.push({ pathname: '/planting/[id]', params: { id: planting.id } })
+            }>
+            <View style={{ gap: 4 }}>
+              <Ledger
+                name={[planting.plot_name, planting.variety].filter(Boolean).join(', ')}
+                value={
+                  perHectare
+                    ? `${formatQuantity({ ...perHectare, quantity: Math.round(perHectare.quantity) })} por hectárea`
+                    : harvested.map(formatQuantity).join(' y ')
+                }
+              />
+              {perHectare && largest && comparable.length > 1 && comparable.includes(result) ? (
+                <Bar share={perHectare.quantity / largest.quantity} />
+              ) : null}
+              <AppText v="muted">
+                {[
+                  `Sembrado el ${plainDate(planting.planted_on)}${planting.ended_on ? '' : ', sigue en el campo'}`,
+                  perHectare ? `Cosecha de ${formatQuantity(harvested[0])}` : null,
+                  planting.total_sales > 0 || planting.total_cost > 0
+                    ? `${balance >= 0 ? 'Ganancia' : 'Pérdida'} de ${formatMoney(Math.abs(balance))}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join('. ')}
+              </AppText>
+            </View>
+          </LedgerRow>
+        )
+      })}
+    </View>
+  )
+}
+
+/** For comparing at a glance. The exact value is always written above it. */
+function Bar({ share }: { share: number }) {
+  const theme = useTheme()
+  return (
+    <View
+      accessible={false}
+      aria-hidden
+      style={[styles.bar, { width: `${Math.max(1, share * 100)}%`, backgroundColor: theme.leaf }]}
+    />
+  )
+}
+
+const styles = StyleSheet.create({
+  total: { borderTopWidth: 2, paddingTop: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  bar: { height: 10, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
+})
