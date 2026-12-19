@@ -20,6 +20,7 @@ import {
 } from '@/db/repository'
 import { useQuery } from '@/hooks/use-query'
 import { estimate, formatQuantity } from '@/lib/budget'
+import { dueText } from '@/lib/accounts'
 import { askConfirmation, showAlert } from '@/lib/dialogs'
 import {
   addDays,
@@ -290,7 +291,11 @@ export default function PlantingScreen() {
                     </AppText>
                   ) : null}
                   {sale.owed ? (
-                    <AppText v="muted">Te deben {formatMoney(sale.owed)}</AppText>
+                    <AppText v="muted">
+                      {[`Te deben ${formatMoney(sale.owed)}`, dueText(sale.due_on, today)]
+                        .filter(Boolean)
+                        .join('. ')}
+                    </AppText>
                   ) : null}
                 </LedgerRow>
               ))}

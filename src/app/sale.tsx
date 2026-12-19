@@ -72,6 +72,7 @@ function Form({
     unit: sale?.unit ?? unit ?? UNITS[0].id,
     value: sale ? formatNumber(sale.value) : '',
     owed: sale?.owed != null ? formatNumber(sale.owed) : '',
+    due: sale?.due_on ?? null,
     buyer: sale?.buyer ?? '',
     notes: sale?.notes ?? '',
   })
@@ -101,6 +102,7 @@ function Form({
         unit: quantity === null ? null : v.unit,
         value,
         owed,
+        due_on: owed === null ? null : v.due,
         buyer: v.buyer.trim() || null,
         notes: v.notes.trim() || null,
       })
@@ -144,7 +146,8 @@ function Form({
         paid="Ya te pagaron"
         value={v.owed}
         total={value}
-        onChange={(owed) => update({ owed })}
+        due={v.due}
+        onChange={update}
       />
       <Field
         label="Comprador (opcional)"

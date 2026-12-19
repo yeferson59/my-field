@@ -97,6 +97,7 @@ function Form({
     quantity: entry ? String(entry.quantity).replace('.', ',') : '',
     cost: entry ? formatNumber(entry.cost) : '',
     owed: entry?.owed != null ? formatNumber(entry.owed) : '',
+    due: entry?.due_on ?? null,
     detail: entry?.detail ?? '',
   })
   const isNew = v.supplyId === NEW
@@ -152,6 +153,7 @@ function Form({
           quantity,
           cost: (isLoss ? entry?.cost : cost) ?? 0,
           owed,
+          due_on: owed === null ? null : v.due,
           detail: v.detail.trim() || null,
         },
         isNew && v.type && unit ? { id: newId, name, type: v.type, unit } : undefined
@@ -239,7 +241,8 @@ function Form({
             paid="Ya pagaste"
             value={v.owed}
             total={cost}
-            onChange={(owed) => update({ owed })}
+            due={v.due}
+            onChange={update}
           />
         </>
       )}

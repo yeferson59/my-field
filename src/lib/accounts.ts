@@ -1,5 +1,6 @@
 import type { Debt, Harvested, PlantingSummary, Plot, Transaction } from '../db/repository.ts'
-import { formatMoney, parseMoney } from './format.ts'
+import { spendingName } from './catalog.ts'
+import { daysBetween, formatMoney, parseMoney, plainDate } from './format.ts'
 import { cropKey, templateFor } from './templates.ts'
 
 export type Summary = {
@@ -42,6 +43,25 @@ export const sumDebts = (debts: Pick<Debt, 'kind' | 'owed'>[]) => ({
   toCollect: debts.reduce((sum, debt) => sum + (debt.kind === 'sale' ? debt.owed : 0), 0),
   toPay: debts.reduce((sum, debt) => sum + (debt.kind === 'sale' ? 0 : debt.owed), 0),
 })
+
+/** "Don Luis", or what was sold or bought if there is no name. */
+export const debtName = ({ kind, type, detail, crop }: Debt): string =>
+  detail ?? (kind === 'sale' ? `Venta de ${crop?.toLowerCase()}` : spendingName(type ?? 'other'))
+
+/** What has to be done: "Cobrar a Don Luis" or "Pagar: Urea". */
+export function debtAction(debt: Debt): string {
+  if (debt.kind !== 'sale') return `Pagar: ${debtName(debt)}`
+  return debt.detail ? `Cobrar a ${debt.detail}` : `Cobrar: ${debtName(debt).toLowerCase()}`
+}
+
+/** "Para el 3 ene" or "Venció hace 2 días". `null` if no date was agreed. */
+export function dueText(due: string | null, today: string): string | null {
+  if (!due) return null
+  const days = daysBetween(today, due)
+  if (days < 0) return `Venció hace ${-days} ${days === -1 ? 'día' : 'días'}`
+  if (days < 2) return days === 0 ? 'Para hoy' : 'Para mañana'
+  return `Para el ${plainDate(due, today)}`
+}
 
 /** Reads what is still owed of `total`. Nothing or zero means it is all paid. */
 export function parseOwed(

@@ -9,7 +9,7 @@ import { summarizeAccounts } from '../src/lib/accounts.ts'
 import { ACTIVITY_TYPES, EXPENSE_TYPES, spendingName } from '../src/lib/catalog.ts'
 import { openTestDb } from './db.ts'
 
-const expense = { id: 'g1', type: 'tools', date: '2026-12-01', detail: 'Machetes', cost: 80000, owed: null, notes: null }
+const expense = { id: 'g1', type: 'tools', date: '2026-12-01', detail: 'Machetes', cost: 80000, owed: null, due_on: null, notes: null }
 
 async function createDb() {
   const db = openTestDb()
@@ -24,9 +24,9 @@ async function addPlanting(db: any) {
     id: 's1', plot_id: 'l1', crop: 'Maíz', variety: null, planted_on: '2026-11-01', ended_on: null, days_to_harvest: null, planned: 0, notes: null,
   })
   await repo.saveActivity(db, {
-    id: 'a1', planting_id: 's1', type: 'transport', date: '2026-12-02', detail: null, quantity: null, unit: null, cost: 30000, waiting_days: null, supply_id: null, supply_cost: null, owed: null, notes: null,
+    id: 'a1', planting_id: 's1', type: 'transport', date: '2026-12-02', detail: null, quantity: null, unit: null, cost: 30000, waiting_days: null, supply_id: null, supply_cost: null, owed: null, due_on: null, notes: null,
   }, [])
-  await repo.saveSale(db, { id: 'v1', planting_id: 's1', date: '2026-12-03', quantity: null, unit: null, value: 500000, buyer: null, owed: null, notes: null })
+  await repo.saveSale(db, { id: 'v1', planting_id: 's1', date: '2026-12-03', quantity: null, unit: null, value: 500000, buyer: null, owed: null, due_on: null, notes: null })
 }
 
 test('farm expenses lower the total profit, but not that of a planting', async () => {

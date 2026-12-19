@@ -20,7 +20,7 @@ const load = async (db: SQLiteDatabase) => ({
 })
 
 const NOTIFICATION_TEXT = {
-  enabled: 'Activados. A las 6 de la mañana te aviso lo que toca ese día, aunque no haya internet.',
+  enabled: 'Activados. A las 6 de la mañana te aviso lo que toca ese día, y lo que hay que cobrar o pagar, aunque no haya internet.',
   'not-asked': 'Actívalos para que el teléfono te avise lo que toca cada día.',
   blocked: 'Están apagados en los ajustes del teléfono.',
   unavailable: 'Los avisos solo funcionan en el teléfono.',

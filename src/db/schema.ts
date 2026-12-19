@@ -308,6 +308,13 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE activities ADD COLUMN supply_cost REAL;
   CREATE INDEX idx_activities_supply ON activities(supply_id);
   `,
+  `
+  -- due_on: when what is owed should be paid. NULL if no date was agreed or nothing is owed.
+  ALTER TABLE sales ADD COLUMN due_on TEXT;
+  ALTER TABLE activities ADD COLUMN due_on TEXT;
+  ALTER TABLE expenses ADD COLUMN due_on TEXT;
+  ALTER TABLE stock_entries ADD COLUMN due_on TEXT;
+  `,
 ]
 
 export async function prepareDatabase(db: SQLiteDatabase): Promise<void> {

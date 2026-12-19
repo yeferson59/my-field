@@ -140,6 +140,7 @@ function Form({
     unit: activity?.unit ?? null,
     cost: otherCost !== null ? formatNumber(otherCost) : '',
     owed: activity?.owed != null ? formatNumber(activity.owed) : '',
+    due: activity?.due_on ?? null,
     wait: activity?.waiting_days != null ? String(activity.waiting_days) : '',
     notes: activity?.notes ?? task?.title ?? '',
     photos: savedPhotos.map((photo): FormPhoto => ({
@@ -225,6 +226,7 @@ function Form({
           unit: quantity === null ? null : supply ? supply.unit : unit,
           cost,
           owed,
+          due_on: owed === null ? null : v.due,
           supply_id: supply?.id ?? null,
           supply_cost: null, // `saveActivity` adds it to the cost
           waiting_days: isSpraying ? wait : null,
@@ -340,7 +342,8 @@ function Form({
           paid="Ya pagaste"
           value={v.owed}
           total={cost}
-          onChange={(owed) => update({ owed })}
+          due={v.due}
+          onChange={update}
         />
       ) : null}
       <PhotosField photos={v.photos} onChange={(photos) => update({ photos })} />

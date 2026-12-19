@@ -56,6 +56,7 @@ function Form({ expense }: { expense: Expense | null }) {
     detail: expense?.detail ?? '',
     cost: expense ? formatNumber(expense.cost) : '',
     owed: expense?.owed != null ? formatNumber(expense.owed) : '',
+    due: expense?.due_on ?? null,
     notes: expense?.notes ?? '',
   })
   const cost = parseMoney(v.cost)
@@ -82,6 +83,7 @@ function Form({ expense }: { expense: Expense | null }) {
         detail: v.detail.trim() || null,
         cost,
         owed,
+        due_on: owed === null ? null : v.due,
         notes: v.notes.trim() || null,
       })
     })
@@ -119,7 +121,8 @@ function Form({ expense }: { expense: Expense | null }) {
         paid="Ya pagaste"
         value={v.owed}
         total={cost}
-        onChange={(owed) => update({ owed })}
+        due={v.due}
+        onChange={update}
       />
       <Field
         label="Notas (opcional)"

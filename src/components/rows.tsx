@@ -1,13 +1,30 @@
 import { Image } from 'expo-image'
 import { useRouter } from 'expo-router'
+import { useSQLiteContext } from 'expo-sqlite'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import { ActivityIcon, CropSwatch } from '@/components/icon'
-import { AppText, LedgerRow } from '@/components/ui'
-import type { ActivitySummary, PlantingSummary, TaskSummary } from '@/db/repository'
+import { AppText, Ledger, LedgerRow } from '@/components/ui'
+import {
+  settleDebt,
+  type ActivitySummary,
+  type Debt,
+  type PlantingSummary,
+  type TaskSummary,
+} from '@/db/repository'
+import { debtAction, debtName, dueText } from '@/lib/accounts'
 import { estimateSummary } from '@/lib/budget'
 import { activityTypeFor } from '@/lib/catalog'
-import { daysBetween, formatMoney, formatNumber, NBSP, shortDate, toISODate } from '@/lib/format'
+import { askConfirmation, showAlert } from '@/lib/dialogs'
+import {
+  daysBetween,
+  formatMoney,
+  formatNumber,
+  NBSP,
+  plainDate,
+  shortDate,
+  toISODate,
+} from '@/lib/format'
 import { photoUri } from '@/lib/photos'
 import { planDate } from '@/lib/planting'
 import { useTheme } from '@/lib/theme'
@@ -58,6 +75,90 @@ export function TaskRow({
           accessibilityLabel={`Ya lo hice: ${task.title}`}
           hitSlop={8}
           onPress={() => router.push({ pathname: '/activity', params: { taskId: task.id } })}
+          style={({ pressed }) => [
+            styles.circle,
+            { borderColor: theme.ink },
+            pressed && { backgroundColor: theme.action },
+          ]}
+        />
+      </View>
+    </LedgerRow>
+  )
+}
+
+const DEBT_PATHS = {
+  sale: '/sale',
+  activity: '/activity',
+  expense: '/expense',
+  purchase: '/stock-entry',
+} as const
+
+/** Tapping the text opens the sale or the expense. The empty circle marks it as paid. */
+export function DebtRow({
+  debt,
+  action = false,
+  first = false,
+  onSettled,
+}: {
+  debt: Debt
+  /** Says whether to collect or to pay, for lists that mix both. */
+  action?: boolean
+  first?: boolean
+  onSettled: () => Promise<void>
+}) {
+  const router = useRouter()
+  const db = useSQLiteContext()
+  const theme = useTheme()
+  const { kind, id, date, owed, due_on, type, crop, plot_name } = debt
+  const today = toISODate(new Date())
+  const due = dueText(due_on, today)
+
+  const settle = async () => {
+    const question = kind === 'sale' ? '¿Ya te pagaron todo?' : '¿Ya pagaste todo?'
+    const detail = `${debtName(debt)}: ${formatMoney(owed)}`
+    if (!(await askConfirmation(question, detail, 'Sí, todo'))) return
+    try {
+      await settleDebt(db, debt)
+      await onSettled()
+    } catch (error) {
+      showAlert('No se pudo guardar', error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  return (
+    <LedgerRow first={first}>
+      <View style={styles.row}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push({ pathname: DEBT_PATHS[kind], params: { id } })}
+          style={({ pressed }) => [styles.row, { flex: 1 }, pressed && { opacity: 0.55 }]}>
+          {kind === 'sale' ? (
+            <CropSwatch crop={crop ?? ''} size={44} />
+          ) : (
+            <ActivityIcon type={type ?? 'other'} />
+          )}
+          <View style={{ flex: 1 }}>
+            <Ledger name={action ? debtAction(debt) : debtName(debt)} value={formatMoney(owed)} />
+            {due ? (
+              <AppText v="muted" style={due_on! < today && { color: theme.danger }}>
+                {due}
+              </AppText>
+            ) : null}
+            <AppText v="muted">
+              Desde el {plainDate(date)}
+              {crop
+                ? `, ${crop.toLowerCase()} en ${plot_name}`
+                : kind === 'purchase'
+                  ? ', para la bodega'
+                  : ', gasto de la finca'}
+            </AppText>
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Ya está pago: ${debtName(debt)}`}
+          hitSlop={8}
+          onPress={() => void settle()}
           style={({ pressed }) => [
             styles.circle,
             { borderColor: theme.ink },
@@ -131,7 +232,16 @@ function ActivityRow({
             ) : null}
           </View>
           {usedText ? <AppText>{usedText}</AppText> : null}
-          {activity.owed ? <AppText v="muted">Debes {formatMoney(activity.owed)}</AppText> : null}
+          {activity.owed ? (
+            <AppText v="muted">
+              {[
+                `Debes ${formatMoney(activity.owed)}`,
+                dueText(activity.due_on, toISODate(new Date())),
+              ]
+                .filter(Boolean)
+                .join('. ')}
+            </AppText>
+          ) : null}
           {showPlanting ? (
             <AppText v="muted">
               {activity.crop} en {activity.plot_name}

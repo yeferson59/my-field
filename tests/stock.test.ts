@@ -11,11 +11,11 @@ import { openTestDb } from './db.ts'
 
 const urea = { id: 'u', name: 'Urea', type: 'fertilizer', unit: 'kg' }
 const purchase = (id: string, extra = {}) => ({
-  id, supply_id: 'u', kind: 'purchase' as 'purchase' | 'loss', date: '2026-01-10', quantity: 100, cost: 200000, owed: null as number | null, detail: null as string | null, ...extra,
+  id, supply_id: 'u', kind: 'purchase' as 'purchase' | 'loss', date: '2026-01-10', quantity: 100, cost: 200000, owed: null as number | null, due_on: null as string | null, detail: null as string | null, ...extra,
 })
 const loss = (id: string, quantity: number, extra = {}) => purchase(id, { kind: 'loss', date: '2026-03-01', quantity, cost: 0, ...extra })
 const use = (id: string, quantity: number | null, extra = {}) => ({
-  id, planting_id: 's1', type: 'fertilizer', date: '2026-02-01', detail: 'Urea' as string | null, quantity, unit: 'kg', cost: null as number | null, owed: null, supply_id: 'u' as string | null, supply_cost: null, waiting_days: null, notes: null, ...extra,
+  id, planting_id: 's1', type: 'fertilizer', date: '2026-02-01', detail: 'Urea' as string | null, quantity, unit: 'kg', cost: null as number | null, owed: null, due_on: null, supply_id: 'u' as string | null, supply_cost: null, waiting_days: null, notes: null, ...extra,
 })
 
 async function createDb() {

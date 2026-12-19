@@ -6,10 +6,11 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { TilledSoil } from '@/components/furrow'
 import { Backdrop, Hill } from '@/components/hill'
 import { Parcel } from '@/components/parcel'
-import { dueLabel, Journal, PlanRow, TaskRow } from '@/components/rows'
+import { DebtRow, dueLabel, Journal, PlanRow, TaskRow } from '@/components/rows'
 import { AppText, Button, Row, Section, useTabInsets } from '@/components/ui'
 import {
   listActivities,
+  listDebts,
   listPlantings,
   listPlots,
   listRainReadings,
@@ -40,6 +41,7 @@ const load = async (db: SQLiteDatabase) => {
     plans: plansOf(plantings),
     recent: await listActivities(db, { limit: 8 }),
     tasks: await listTasks(db),
+    debts: await listDebts(db),
     lastBackup: await readSetting(db, 'last_backup'),
     forecast: await readForecast(db),
     reading: (await listRainReadings(db, { limit: 1 }))[0],
@@ -51,14 +53,23 @@ export default function HomeScreen() {
   const router = useRouter()
   const theme = useTheme()
   const { top, bottom } = useTabInsets()
-  const { data } = useQuery(load)
+  const { data, reload } = useQuery(load)
   if (!data) return <View style={{ flex: 1, backgroundColor: theme.sky }} />
 
-  const { plots, active, plans, recent, tasks, lastBackup, forecast, reading } = data
+  const { plots, active, plans, recent, tasks, debts, lastBackup, forecast, reading } = data
   const today = toISODate(new Date())
   const [first, ...others] = tasks.filter((task) => task.date <= today)
   const upcoming = tasks.filter((task) => task.date > today)
-  const week = upcoming.filter((task) => task.date <= addDays(today, 7))
+  const inAWeek = addDays(today, 7)
+  const dueDebts = debts.filter((debt) => debt.due_on && debt.due_on <= today)
+  const week = [
+    ...upcoming.map((task) => ({ date: task.date, task, debt: null })),
+    ...debts
+      .filter((debt) => debt.due_on && debt.due_on > today)
+      .map((debt) => ({ date: debt.due_on!, task: null, debt })),
+  ]
+    .filter(({ date }) => date <= inAWeek)
+    .sort((a, b) => a.date.localeCompare(b.date))
   const backupMissing = recent.length >= 5 && (!lastBackup || daysBetween(lastBackup, today) > 14)
   const hasPlantings = active.length > 0
   const hasGround = week.length > 0 || plans.length > 0 || backupMissing || recent.length > 0
@@ -154,7 +165,7 @@ export default function HomeScreen() {
           </Greeting>
         ) : (
           <Greeting
-            title="Hoy no toca nada"
+            title={dueDebts.length > 0 ? 'Hoy no hay labores' : 'Hoy no toca nada'}
             text={
               upcoming[0]
                 ? `Lo próximo: ${upcoming[0].title}, ${shortDate(upcoming[0].date, today).toLowerCase()}.`
@@ -163,6 +174,20 @@ export default function HomeScreen() {
             <Button title="Registrar actividad" onPress={logActivity} />
           </Greeting>
         )}
+        {dueDebts.length > 0 ? (
+          <View>
+            <AppText v="strong">Para cobrar o pagar</AppText>
+            {dueDebts.map((debt, i) => (
+              <DebtRow
+                key={`${debt.kind}-${debt.id}`}
+                debt={debt}
+                action
+                first={i === 0}
+                onSettled={reload}
+              />
+            ))}
+          </View>
+        ) : null}
       </View>
       {hasPlantings ? (
         active.map((planting, i) => (
@@ -183,9 +208,19 @@ export default function HomeScreen() {
             {week.length > 0 ? (
               <Section title="Próximos 7 días">
                 <View>
-                  {week.map((task, i) => (
-                    <TaskRow key={task.id} task={task} showPlanting first={i === 0} />
-                  ))}
+                  {week.map(({ task, debt }, i) =>
+                    task ? (
+                      <TaskRow key={task.id} task={task} showPlanting first={i === 0} />
+                    ) : (
+                      <DebtRow
+                        key={`${debt.kind}-${debt.id}`}
+                        debt={debt}
+                        action
+                        first={i === 0}
+                        onSettled={reload}
+                      />
+                    )
+                  )}
                 </View>
               </Section>
             ) : null}

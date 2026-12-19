@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { mergeBackup, readBackup } from '../src/db/backup.ts'
 import * as repo from '../src/db/repository.ts'
 import { migrate, prepareDatabase } from '../src/db/schema.ts'
-import { parseOwed, summarizeAccounts, sumDebts } from '../src/lib/accounts.ts'
+import { debtAction, dueText, parseOwed, summarizeAccounts, sumDebts } from '../src/lib/accounts.ts'
 import { budgetFromSpending, comparePlans, previousCosts, type PlanMetric } from '../src/lib/budget.ts'
 import { openTestDb } from './db.ts'
 
@@ -15,9 +15,9 @@ const planting = (id: string, extra = {}) => ({
   id, plot_id: 'l1', crop: 'Maíz', variety: null, planted_on: '2026-01-01', ended_on: null, days_to_harvest: 120, planned: 0 as 0 | 1, notes: null, ...extra,
 })
 const activity = (id: string, extra = {}) => ({
-  id, planting_id: 's1', type: 'fertilizer', date: '2026-02-01', detail: null as string | null, quantity: null, unit: null, cost: 100000 as number | null, owed: null as number | null, waiting_days: null, supply_id: null, supply_cost: null, notes: null, ...extra,
+  id, planting_id: 's1', type: 'fertilizer', date: '2026-02-01', detail: null as string | null, quantity: null, unit: null, cost: 100000 as number | null, owed: null as number | null, due_on: null as string | null, waiting_days: null, supply_id: null, supply_cost: null, notes: null, ...extra,
 })
-const sale = { id: 'v1', planting_id: 's1', date: '2026-06-01', quantity: null, unit: null, value: 500000, owed: 200000 as number | null, buyer: 'Don Luis', notes: null }
+const sale = { id: 'v1', planting_id: 's1', date: '2026-06-01', quantity: null, unit: null, value: 500000, owed: 200000 as number | null, due_on: null as string | null, buyer: 'Don Luis', notes: null }
 
 async function createDb() {
   const db = openTestDb()
@@ -34,7 +34,7 @@ test('lists what is owed, oldest first, and settling it changes nothing else', a
   await repo.saveSale(db, { ...sale, id: 'v2', owed: null })
   await repo.saveActivity(db, activity('a1', { owed: 40000, detail: 'Urea' }), [])
   await repo.saveActivity(db, activity('a2'), [])
-  const expense = { id: 'g1', type: 'tools', date: '2026-03-01', detail: null, cost: 90000, owed: 90000, notes: null }
+  const expense = { id: 'g1', type: 'tools', date: '2026-03-01', detail: null, cost: 90000, owed: 90000, due_on: null, notes: null }
   await repo.saveExpense(db, expense)
   await repo.saveExpense(db, { ...expense, id: 'g2' })
   await repo.deleteExpense(db, 'g2')
@@ -86,6 +86,44 @@ test('what was saved before this version is not owed', async () => {
   await prepareDatabase(db)
   assert.equal((await repo.getSale(db, 'v1'))!.owed, null)
   assert.deepEqual(await repo.listDebts(db), [])
+})
+
+test('what has a payment date goes first, and paying it clears the date', async () => {
+  const db = await createDb()
+  await repo.saveSale(db, sale) // no date, sold in June
+  await repo.saveSale(db, { ...sale, id: 'v2', due_on: '2027-01-20' })
+  await repo.saveActivity(db, activity('a1', { owed: 5000, due_on: '2027-01-05' }), [])
+  await repo.saveExpense(db, { id: 'g1', type: 'tools', date: '2026-07-01', detail: null, cost: 9000, owed: 9000, due_on: '2026-12-01', notes: null })
+  await repo.saveStockEntry(
+    db,
+    { id: 'c1', supply_id: 'u', kind: 'purchase', date: '2026-07-01', quantity: 1, cost: 7000, owed: 7000, due_on: '2027-01-10', detail: null },
+    { id: 'u', name: 'Urea', type: 'fertilizer', unit: 'kg' }
+  )
+  const debts = await repo.listDebts(db)
+  assert.deepEqual(debts.map((d) => [d.id, d.due_on]), [
+    ['g1', '2026-12-01'], ['a1', '2027-01-05'], ['c1', '2027-01-10'], ['v2', '2027-01-20'], ['v1', null],
+  ])
+  assert.deepEqual(debts.map(debtAction), [
+    'Pagar: Herramientas', 'Pagar: Abono', 'Pagar: Urea', 'Cobrar a Don Luis', 'Cobrar a Don Luis',
+  ])
+  const other = openTestDb()
+  await prepareDatabase(other)
+  await mergeBackup(other, openTestDb(), JSON.parse(JSON.stringify(await readBackup(db))))
+  assert.deepEqual(await repo.listDebts(other), debts)
+
+  for (const debt of debts) await repo.settleDebt(db, debt)
+  assert.equal((await repo.getSale(db, 'v2'))!.due_on, null)
+  assert.equal((await repo.getExpense(db, 'g1'))!.due_on, null)
+  assert.equal((await repo.getStockEntry(db, 'c1'))!.due_on, null)
+  assert.equal((await repo.getActivity(db, 'a1'))!.activity.due_on, null)
+})
+
+test('says when it should be paid', () => {
+  const say = (due: string | null) => dueText(due, '2026-12-30')
+  assert.deepEqual(
+    [null, '2026-12-20', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-03'].map(say),
+    [null, 'Venció hace 10 días', 'Venció hace 1 día', 'Para hoy', 'Para mañana', 'Para el 3 ene 2027']
+  )
 })
 
 test('reads what is owed', () => {

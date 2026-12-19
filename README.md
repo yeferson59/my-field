@@ -94,7 +94,8 @@ Todo viene dentro de la app: no descarga nada ni envía la ubicación a ninguna 
   sería inventado y haría ver peor una siembra que otra.
 - **Fiado** (`src/app/debts.tsx`, columna `owed`): lo que falta por pagar de una venta, un gasto o una
   compra. Las cuentas suman la venta o el gasto completo desde el primer día. Al quedar pago solo se
-  borra la deuda.
+  borra la deuda. La fecha de pago (`due_on`) es opcional: si la hay, Inicio y el aviso del día la
+  muestran, y lo vencido sigue en Inicio hasta que quede pago o se cambie la fecha.
 - **Bodega** (`src/app/store.tsx`, tablas `supplies` y `stock_entries`): lo que se compra para usar
   después. Comprar no es un gasto todavía. Al usarlo en una siembra se descuenta y se le carga su costo,
   y lo que se daña cuenta como gasto de la finca. Así cada peso se cuenta una sola vez.
@@ -129,7 +130,8 @@ ve la persona están en español.
 - `src/lib/templates.ts`: cultivos con sus tiempos y recordatorios. Para agregar uno, copia otro de
   la lista y anota en `source` de dónde salen los días. Para que la app diga dónde se da bien, agrega
   también su temperatura en `src/lib/suitability.ts`
-- `src/lib/reminders.ts`: avisos del teléfono, a las 6 a. m. y sin internet
+- `src/lib/reminders.ts`: avisos del teléfono, a las 6 a. m. y sin internet. El texto se arma en
+  `src/lib/agenda.ts`, uno por día y sin montos, porque se lee con el teléfono bloqueado
 - `src/db/backup.ts` y `src/lib/backup-zip.ts`: copia de seguridad (un `.zip` con `datos.json` y `fotos/`).
   También abre las copias hechas antes de la versión 6
 

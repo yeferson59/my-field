@@ -71,6 +71,8 @@ export type Activity = {
   cost: number | null
   /** The part of `cost` that has not been paid yet, or `null`. */
   owed: number | null
+  /** When that should be paid, or `null`. */
+  due_on: string | null
   /** What was taken from the store, or `null`. Then `quantity` is in its unit. */
   supply_id: string | null
   /** What that was worth. `saveActivity` works it out: the rest of `cost` is what the person wrote. */
@@ -109,6 +111,8 @@ export type Sale = {
   value: number
   /** The part of `value` the buyer has not paid yet, or `null`. */
   owed: number | null
+  /** When that should be paid, or `null`. */
+  due_on: string | null
   buyer: string | null
   notes: string | null
 }
@@ -422,13 +426,13 @@ export async function saveActivity(
   const write = async () => {
     await db.runAsync(
       `INSERT INTO activities
-         (id, planting_id, type, date, detail, quantity, unit, cost, owed, supply_id, supply_cost, waiting_days, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (id, planting_id, type, date, detail, quantity, unit, cost, owed, due_on, supply_id, supply_cost, waiting_days, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          planting_id = excluded.planting_id, type = excluded.type, date = excluded.date,
          detail = excluded.detail, quantity = excluded.quantity, unit = excluded.unit,
-         cost = excluded.cost, owed = excluded.owed, supply_id = excluded.supply_id,
-         supply_cost = excluded.supply_cost, waiting_days = excluded.waiting_days,
+         cost = excluded.cost, owed = excluded.owed, due_on = excluded.due_on,
+         supply_id = excluded.supply_id, supply_cost = excluded.supply_cost, waiting_days = excluded.waiting_days,
          notes = excluded.notes, updated_at = excluded.updated_at`,
       [
         activity.id,
@@ -440,6 +444,7 @@ export async function saveActivity(
         activity.unit,
         activity.cost,
         activity.owed,
+        activity.due_on,
         activity.supply_id,
         activity.supply_cost,
         activity.waiting_days,
@@ -541,6 +546,8 @@ export type Expense = {
   cost: number
   /** The part of `cost` that has not been paid yet, or `null`. */
   owed: number | null
+  /** When that should be paid, or `null`. */
+  due_on: string | null
   notes: string | null
 }
 
@@ -558,11 +565,11 @@ export async function getExpense(db: SQLiteDatabase, id: string): Promise<Expens
 export async function saveExpense(db: SQLiteDatabase, expense: Expense): Promise<void> {
   const t = now()
   await db.runAsync(
-    `INSERT INTO expenses (id, type, date, detail, cost, owed, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO expenses (id, type, date, detail, cost, owed, due_on, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        type = excluded.type, date = excluded.date, detail = excluded.detail,
-       cost = excluded.cost, owed = excluded.owed, notes = excluded.notes,
+       cost = excluded.cost, owed = excluded.owed, due_on = excluded.due_on, notes = excluded.notes,
        updated_at = excluded.updated_at`,
     [
       expense.id,
@@ -571,6 +578,7 @@ export async function saveExpense(db: SQLiteDatabase, expense: Expense): Promise
       expense.detail,
       expense.cost,
       expense.owed,
+      expense.due_on,
       expense.notes,
       t,
       t,
@@ -596,6 +604,7 @@ export type Debt = {
   id: string
   date: string
   owed: number
+  due_on: string | null
   /** Type of the activity, the expense or the supply. `null` for a sale. */
   type: string | null
   /** The buyer, or what was bought. */
@@ -604,30 +613,30 @@ export type Debt = {
   plot_name: string | null
 }
 
-/** Oldest first: the one that has waited the longest is the most urgent. */
+/** The ones with a payment date first, soonest first. Then the ones that have waited the longest. */
 export async function listDebts(db: SQLiteDatabase): Promise<Debt[]> {
   return db.getAllAsync<Debt>(
     `SELECT * FROM (
-       SELECT 'sale' AS kind, sale.id, sale.date, sale.owed, NULL AS type, sale.buyer AS detail,
+       SELECT 'sale' AS kind, sale.id, sale.date, sale.owed, sale.due_on, NULL AS type, sale.buyer AS detail,
          planting.crop, plot.name AS plot_name
        FROM sales sale JOIN plantings planting ON planting.id = sale.planting_id
          JOIN plots plot ON plot.id = planting.plot_id
        WHERE sale.owed > 0 AND sale.deleted_at IS NULL
        UNION ALL
-       SELECT 'activity', activity.id, activity.date, activity.owed, activity.type, activity.detail,
+       SELECT 'activity', activity.id, activity.date, activity.owed, activity.due_on, activity.type, activity.detail,
          planting.crop, plot.name
        FROM activities activity JOIN plantings planting ON planting.id = activity.planting_id
          JOIN plots plot ON plot.id = planting.plot_id
        WHERE activity.owed > 0 AND activity.deleted_at IS NULL
        UNION ALL
-       SELECT 'expense', id, date, owed, type, detail, NULL, NULL
+       SELECT 'expense', id, date, owed, due_on, type, detail, NULL, NULL
        FROM expenses WHERE owed > 0 AND deleted_at IS NULL
        UNION ALL
-       SELECT 'purchase', entry.id, entry.date, entry.owed, supply.type,
+       SELECT 'purchase', entry.id, entry.date, entry.owed, entry.due_on, supply.type,
          supply.name || COALESCE(', ' || entry.detail, ''), NULL, NULL
        FROM stock_entries entry JOIN supplies supply ON supply.id = entry.supply_id
        WHERE entry.kind = 'purchase' AND entry.owed > 0 AND entry.deleted_at IS NULL
-     ) ORDER BY date, id`
+     ) ORDER BY due_on IS NULL, due_on, date, id`
   )
 }
 
@@ -636,10 +645,10 @@ export async function settleDebt(
   db: SQLiteDatabase,
   { kind, id }: Pick<Debt, 'kind' | 'id'>
 ): Promise<void> {
-  await db.runAsync(`UPDATE ${DEBT_TABLES[kind]} SET owed = NULL, updated_at = ? WHERE id = ?`, [
-    now(),
-    id,
-  ])
+  await db.runAsync(
+    `UPDATE ${DEBT_TABLES[kind]} SET owed = NULL, due_on = NULL, updated_at = ? WHERE id = ?`,
+    [now(), id]
+  )
 }
 
 export type Harvested = { planting_id: string, unit: string | null, quantity: number }
@@ -771,11 +780,11 @@ export async function saveSale(db: SQLiteDatabase, sale: Sale): Promise<void> {
   const t = now()
   await db.runAsync(
     `INSERT INTO sales
-       (id, planting_id, date, quantity, unit, value, owed, buyer, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, planting_id, date, quantity, unit, value, owed, due_on, buyer, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        date = excluded.date, quantity = excluded.quantity, unit = excluded.unit,
-       value = excluded.value, owed = excluded.owed, buyer = excluded.buyer,
+       value = excluded.value, owed = excluded.owed, due_on = excluded.due_on, buyer = excluded.buyer,
        notes = excluded.notes, updated_at = excluded.updated_at`,
     [
       sale.id,
@@ -785,6 +794,7 @@ export async function saveSale(db: SQLiteDatabase, sale: Sale): Promise<void> {
       sale.unit,
       sale.value,
       sale.owed,
+      sale.due_on,
       sale.buyer,
       sale.notes,
       t,
@@ -919,6 +929,8 @@ export type StockEntry = {
   cost: number
   /** The part of a purchase that has not been paid yet, or `null`. */
   owed: number | null
+  /** When that should be paid, or `null`. */
+  due_on: string | null
   /** Where it was bought, or why it was lost. */
   detail: string | null
 }
@@ -1071,11 +1083,12 @@ export async function saveStockEntry(
     await changeStock(db, [entry.supply_id], t, async () => {
       await db.runAsync(
         `INSERT INTO stock_entries
-           (id, supply_id, kind, date, quantity, cost, owed, detail, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (id, supply_id, kind, date, quantity, cost, owed, due_on, detail, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            date = excluded.date, quantity = excluded.quantity, cost = excluded.cost,
-           owed = excluded.owed, detail = excluded.detail, updated_at = excluded.updated_at`,
+           owed = excluded.owed, due_on = excluded.due_on, detail = excluded.detail,
+           updated_at = excluded.updated_at`,
         [
           entry.id,
           entry.supply_id,
@@ -1084,6 +1097,7 @@ export async function saveStockEntry(
           entry.quantity,
           entry.cost,
           entry.owed,
+          entry.due_on,
           entry.detail,
           t,
           t,

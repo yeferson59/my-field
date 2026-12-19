@@ -21,7 +21,17 @@ const FONTS = { Archivo_400Regular, Archivo_600SemiBold, Sansita_800ExtraBold }
 // Renaming this file would leave the data already on the phone behind.
 const DB_NAME = 'campo.db'
 const DB_OPTIONS = { enableChangeListener: true }
-const NOTIFICATION_TABLES = ['tasks', 'plantings', 'plots']
+const NOTIFICATION_TABLES = [
+  'tasks',
+  'plantings',
+  'plots',
+  // What is owed may have a payment date.
+  'sales',
+  'activities',
+  'expenses',
+  'stock_entries',
+  'supplies',
+]
 
 /** Keeps the phone notifications in sync with any change, whichever screen it comes from. */
 function NotificationSync() {

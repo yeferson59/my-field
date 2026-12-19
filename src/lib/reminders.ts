@@ -2,7 +2,7 @@ import * as Notifications from 'expo-notifications'
 import type { SQLiteDatabase } from 'expo-sqlite'
 import { LogBox, Platform } from 'react-native'
 
-import { listTasks } from '@/db/repository'
+import { listDebts, listTasks } from '@/db/repository'
 import { dailyNotices } from '@/lib/agenda'
 
 const CHANNEL = 'reminders'
@@ -39,16 +39,16 @@ export async function requestNotifications(): Promise<void> {
 }
 
 async function schedule(db: SQLiteDatabase): Promise<void> {
-  const notices = dailyNotices(await listTasks(db), new Date())
+  const notices = dailyNotices(await listTasks(db), await listDebts(db), new Date())
   if (notices.length > 0 && (await notificationStatus()) === 'not-asked')
     await requestNotifications()
   if ((await notificationStatus()) !== 'enabled') return
 
-  // Rebuilt from the database, the only source of truth, so deleted tasks leave no notifications behind.
+  // Rebuilt from the database, the only source of truth, so what was deleted or paid leaves none behind.
   await Notifications.cancelAllScheduledNotificationsAsync()
-  for (const { when, body } of notices) {
+  for (const { when, title, body } of notices) {
     await Notifications.scheduleNotificationAsync({
-      content: { title: 'Hoy toca en tu campo', body, sound: true },
+      content: { title, body, sound: true },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: when,

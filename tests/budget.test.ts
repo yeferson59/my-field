@@ -59,7 +59,7 @@ const activity = {
   quantity: null,
   unit: null,
   cost: 120000,
-  waiting_days: null, supply_id: null, supply_cost: null, owed: null,
+  waiting_days: null, supply_id: null, supply_cost: null, owed: null, due_on: null,
   notes: null,
 }
 const expected = { expected_quantity: 30, expected_unit: 'bultos', expected_price: 40000 }
@@ -199,7 +199,7 @@ test('proposes the own yield and the last price, and a plan does not hide them',
   assert.equal(ownYield(harvests, plan, { ...plot, area: null })!.here, null)
   assert.equal(ownYield(harvests, { ...plan, crop: 'Yuca' }, plot), null)
 
-  const sale = { planting_id: 's1', quantity: 10, unit: 'bultos', buyer: null, owed: null, notes: null }
+  const sale = { planting_id: 's1', quantity: 10, unit: 'bultos', buyer: null, owed: null, due_on: null, notes: null }
   await repo.saveSale(db, { ...sale, id: 'v1', date: '2026-05-01', value: 800000 })
   await repo.saveSale(db, { ...sale, id: 'v2', date: '2026-07-01', value: 950000 })
   await repo.saveSale(db, { ...sale, id: 'v3', date: '2026-08-01', value: 1, quantity: null, unit: null })
